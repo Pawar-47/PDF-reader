@@ -104,7 +104,7 @@ class PdfSession private constructor(
     private val fontBytes: ByteArray,
 ) : Closeable {
     constructor(bytes: ByteArray, fontBytes: ByteArray) : this(
-        PDDocument.load(bytes, MemoryUsageSetting.setupMixed(MAX_IN_MEMORY_BYTES)),
+        PDDocument.load(bytes),
         fontBytes,
     )
 
