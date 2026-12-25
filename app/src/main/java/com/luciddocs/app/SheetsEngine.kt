@@ -128,7 +128,7 @@ class SheetSession private constructor(
         val styleCache = HashMap<Short, ResolvedCellStyle>(32)
         val rowMap = ArrayList<Int>(64)
         val rowHeights = ArrayList<Float>(64)
-        val filteredLookup = if (filter != null) HashMap<Int, Int>() else null
+        var filteredLookup: HashMap<Int, Int>? = null
         val lastUsedRow = sheet.lastRowNum
         var maxUsedCol = 0
         var truncated = false
@@ -204,8 +204,10 @@ class SheetSession private constructor(
         }
 
         if (filter != null) {
+            val lookup = HashMap<Int, Int>()
+            filteredLookup = lookup
             rowMap.add(0)
-            filteredLookup!![0] = 0
+            lookup[0] = 0
             rowHeights.add(heightFor(sheet.getRow(0)))
             if (lastUsedRow >= 1) {
                 for (actualRow in 1..lastUsedRow) {
@@ -219,7 +221,7 @@ class SheetSession private constructor(
                     if (text.contains(filter.query, ignoreCase = true)) {
                         val displayRow = rowMap.size
                         rowMap.add(actualRow)
-                        filteredLookup!![actualRow] = displayRow
+                        lookup[actualRow] = displayRow
                         rowHeights.add(heightFor(row))
                         scanRow(actualRow, displayRow)
                     }
@@ -1098,5 +1100,6 @@ class SheetViewModel(app: Application, private val file: File) : AndroidViewMode
     override fun onCleared() {
         session?.close()
         session = null
+        super.onCleared()
     }
 }

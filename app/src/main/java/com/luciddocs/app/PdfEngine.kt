@@ -108,8 +108,13 @@ class PdfSession private constructor(
         fontBytes,
     )
 
-    constructor(file: File, fontBytes: ByteArray) : this(
-        PDDocument.load(file, MemoryUsageSetting.setupMixed(MAX_IN_MEMORY_BYTES)),
+    constructor(file: File, fontBytes: ByteArray, tempDir: File? = null) : this(
+        PDDocument.load(
+            file,
+            MemoryUsageSetting.setupMixed(MAX_IN_MEMORY_BYTES).also { setting ->
+                if (tempDir != null) setting.setTempDir(tempDir)
+            },
+        ),
         fontBytes,
     )
 
@@ -742,7 +747,7 @@ class PdfViewModel(app: Application, private val file: File) : AndroidViewModel(
 
     /** Byte-budgeted LRU of rendered pages so swiping back and forth stays instant without GC churn. */
     private val renderCache = object : LruCache<String, Bitmap>(computeRenderCacheBytes()) {
-        override fun sizeOf(key: String, value: Bitmap): Int = value.allocationByteCount
+        override fun sizeOf(key: String, value: Bitmap): Int = value.allocationByteCount.coerceAtLeast(1)
     }
     private val renderMutex = Mutex()
     private var renderEpoch = 0
@@ -796,7 +801,8 @@ class PdfViewModel(app: Application, private val file: File) : AndroidViewModel(
                     LucidApp.ensurePdfBoxInitialized(app)
                     val font = LucidApp.lucidFontBytes(app)
                     fontBytes = font
-                    PdfSession(file, font)
+                    val scratchDir = File(app.cacheDir, "pdfbox_scratch").apply { mkdirs() }
+                    PdfSession(file, font, scratchDir)
                 }
             }
             result.onSuccess { loaded ->
@@ -1163,5 +1169,6 @@ class PdfViewModel(app: Application, private val file: File) : AndroidViewModel(
         clearRenderCache()
         session?.close()
         session = null
+        super.onCleared()
     }
 }

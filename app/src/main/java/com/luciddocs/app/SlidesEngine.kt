@@ -797,7 +797,7 @@ class SlidesViewModel(app: Application, private val file: File) : AndroidViewMod
 
     /** Shared bounded cache for decoded slide images (stage + downsampled thumbnails). */
     private val imageCache = object : LruCache<String, ImageBitmap>(computeImageCacheBytes()) {
-        override fun sizeOf(key: String, value: ImageBitmap): Int = value.width * value.height * 4
+        override fun sizeOf(key: String, value: ImageBitmap): Int = (value.width * value.height * 4).coerceAtLeast(1)
     }
 
     var loading by mutableStateOf(true)
@@ -911,6 +911,7 @@ class SlidesViewModel(app: Application, private val file: File) : AndroidViewMod
         imageCache.evictAll()
         session?.close()
         session = null
+        super.onCleared()
     }
 
     private companion object {
