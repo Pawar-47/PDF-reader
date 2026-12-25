@@ -26,6 +26,24 @@ jobs:
         with:
           gradle-version: '8.9'
 
+      - name: Cache Apache POI Android jar
+        if: hashFiles('app/libs/poishadow-all.jar') == ''
+        uses: actions/cache@v4
+        with:
+          path: app/libs/poishadow-all.jar
+          key: poishadow-all-5.2.5-4
+
+      - name: Ensure Apache POI Android jar
+        run: |
+          if [ ! -s app/libs/poishadow-all.jar ]; then
+            mkdir -p app/libs
+            curl -fL --retry 3 --retry-delay 2 \
+              -o app/libs/poishadow-all.jar \
+              "https://github.com/centic9/poi-on-android/releases/download/5.2.5-4/poishadow-all.jar"
+            jar tf app/libs/poishadow-all.jar > /dev/null
+          fi
+          ls -lh app/libs/poishadow-all.jar
+
       - name: Assemble debug
         run: |
           gradle :app:assembleDebug --stacktrace 2>&1 | tee build.log
@@ -112,6 +130,24 @@ jobs:
         uses: gradle/actions/setup-gradle@v4
         with:
           gradle-version: '8.9'
+
+      - name: Cache Apache POI Android jar
+        if: hashFiles('app/libs/poishadow-all.jar') == ''
+        uses: actions/cache@v4
+        with:
+          path: app/libs/poishadow-all.jar
+          key: poishadow-all-5.2.5-4
+
+      - name: Ensure Apache POI Android jar
+        run: |
+          if [ ! -s app/libs/poishadow-all.jar ]; then
+            mkdir -p app/libs
+            curl -fL --retry 3 --retry-delay 2 \
+              -o app/libs/poishadow-all.jar \
+              "https://github.com/centic9/poi-on-android/releases/download/5.2.5-4/poishadow-all.jar"
+            jar tf app/libs/poishadow-all.jar > /dev/null
+          fi
+          ls -lh app/libs/poishadow-all.jar
 
       - name: Enable KVM
         run: |
