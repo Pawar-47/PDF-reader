@@ -897,9 +897,7 @@ class PdfViewModel(app: Application, private val file: File) : AndroidViewModel(
     private fun openPdfBoxSessionInternal(): PdfSession {
         val app = getApplication<Application>()
         LucidApp.ensurePdfBoxInitialized(app)
-        val font = fontBytes.ifEmpty {
-            LucidApp.lucidFontBytes(app).also { fontBytes = it }
-        }
+        val font = if (fontBytes.isNotEmpty()) fontBytes else LucidApp.lucidFontBytes(app).also { fontBytes = it }
         return PdfSession(file, font, scratchDirectory())
     }
 
@@ -1367,7 +1365,7 @@ class PdfViewModel(app: Application, private val file: File) : AndroidViewModel(
                     runCatching {
                         val app = getApplication<Application>()
                         LucidApp.ensurePdfBoxInitialized(app)
-                        val font = fontBytes.ifEmpty { LucidApp.lucidFontBytes(app).also { fontBytes = it } }
+                        val font = if (fontBytes.isNotEmpty()) fontBytes else LucidApp.lucidFontBytes(app).also { fontBytes = it }
                         PdfSession(file, font, scratch)
                     }
                 }
