@@ -10,6 +10,9 @@ import androidx.lifecycle.ViewModel
 import androidx.lifecycle.ViewModelProvider
 import androidx.lifecycle.viewModelScope
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.currentCoroutineContext
+import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import org.apache.poi.hssf.usermodel.HSSFWorkbook
@@ -888,6 +891,7 @@ class SheetViewModelFactory(
 class SheetViewModel(app: Application, private val file: File) : AndroidViewModel(app) {
     private var session: SheetSession? = null
     private var activeSheet = 0
+    private var searchJob: Job? = null
 
     var loading by mutableStateOf(true)
         private set
@@ -986,12 +990,14 @@ class SheetViewModel(app: Application, private val file: File) : AndroidViewMode
 
     fun pasteRange(startRow: Int, startCol: Int, values: List<List<String>>, onMessage: (String) -> Unit) {
         val loaded = session ?: return
+        val currentFilter = snapshot?.filter
+        val targetSheet = activeSheet
         viewModelScope.launch {
             val result = withContext(Dispatchers.IO) {
                 runCatching {
-                    loaded.setActiveSheet(activeSheet)
+                    loaded.setActiveSheet(targetSheet)
                     val count = loaded.pasteRange(startRow, startCol, values)
-                    count to loaded.snapshot(activeSheet, snapshot?.filter)
+                    count to loaded.snapshot(targetSheet, currentFilter)
                 }
             }
             result.onSuccess { (count, updated) ->
@@ -1033,16 +1039,20 @@ class SheetViewModel(app: Application, private val file: File) : AndroidViewMode
     }
 
     fun search(query: String, wholeWorkbook: Boolean) {
+        searchJob?.cancel()
         val loaded = session ?: return
-        searchQuery = query.trim()
-        if (searchQuery.length < 2) {
+        val trimmed = query.trim()
+        searchQuery = trimmed
+        if (trimmed.length < 2) {
             searchResults = emptyList()
             searching = false
             return
         }
-        viewModelScope.launch {
+        val targetSheet = activeSheet
+        searchJob = viewModelScope.launch {
             searching = true
-            val result = withContext(Dispatchers.Default) { runCatching { loaded.search(searchQuery, wholeWorkbook, activeSheet) } }
+            val result = withContext(Dispatchers.Default) { runCatching { loaded.search(trimmed, wholeWorkbook, targetSheet) } }
+            currentCoroutineContext().ensureActive()
             searching = false
             result.onSuccess { searchResults = it }.onFailure { searchResults = emptyList() }
         }
@@ -1054,11 +1064,13 @@ class SheetViewModel(app: Application, private val file: File) : AndroidViewMode
             onMessage("Enter text to find first.")
             return
         }
+        val currentFilter = snapshot?.filter
+        val targetSheet = activeSheet
         viewModelScope.launch {
             val result = withContext(Dispatchers.IO) {
                 runCatching {
-                    val count = loaded.replaceAll(query, replacement, wholeWorkbook, activeSheet)
-                    count to loaded.snapshot(activeSheet, snapshot?.filter)
+                    val count = loaded.replaceAll(query, replacement, wholeWorkbook, targetSheet)
+                    count to loaded.snapshot(targetSheet, currentFilter)
                 }
             }
             result.onSuccess { (count, snap) ->
@@ -1080,12 +1092,14 @@ class SheetViewModel(app: Application, private val file: File) : AndroidViewMode
         block: (SheetSession) -> Unit,
     ) {
         val loaded = session ?: return
+        val currentFilter = snapshot?.filter
+        val targetSheet = activeSheet
         viewModelScope.launch {
             val result = withContext(Dispatchers.IO) {
                 runCatching {
-                    loaded.setActiveSheet(activeSheet)
+                    loaded.setActiveSheet(targetSheet)
                     block(loaded)
-                    loaded.snapshot(activeSheet, snapshot?.filter)
+                    loaded.snapshot(targetSheet, currentFilter)
                 }
             }
             result.onSuccess { updated ->
@@ -1098,6 +1112,7 @@ class SheetViewModel(app: Application, private val file: File) : AndroidViewMode
     }
 
     override fun onCleared() {
+        searchJob?.cancel()
         session?.close()
         session = null
         super.onCleared()

@@ -422,7 +422,10 @@ private fun EpubReader(
                             contentPadding = PaddingValues(horizontal = LucidSpace.page, vertical = LucidSpace.xl),
                             verticalArrangement = Arrangement.spacedBy(14.dp),
                         ) {
-                            itemsIndexed(blocks) { _, block ->
+                            itemsIndexed(
+                                items = blocks,
+                                key = { index, _ -> "${safeChapter}-$index" },
+                            ) { _, block ->
                                 EpubBlockView(block = block, vm = vm, settings = settings)
                             }
                         }

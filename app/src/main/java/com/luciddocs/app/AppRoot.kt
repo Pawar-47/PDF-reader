@@ -38,17 +38,11 @@ import androidx.navigation.compose.composable
 import androidx.navigation.compose.rememberNavController
 import androidx.navigation.navArgument
 import kotlinx.coroutines.Dispatchers
-import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 
 @Composable
-fun LucidRoot(
-    repo: LibraryStore,
-    incomingUris: MutableStateFlow<Uri?>,
-) {
-    val docs by repo.docs.collectAsStateWithLifecycle()
-    val incoming by incomingUris.collectAsStateWithLifecycle()
+fun LucidRoot(repo: LibraryStore) {
     val navController = rememberNavController()
     val scope = rememberCoroutineScope()
     val context = LocalContext.current
@@ -56,22 +50,25 @@ fun LucidRoot(
     var busy by remember { mutableStateOf(false) }
     var pickerKind by remember { mutableStateOf<DocumentKind?>(null) }
 
-    fun message(text: String) {
-        scope.launch { snackbar.showSnackbar(text) }
+    val message: (String) -> Unit = remember(scope, snackbar) {
+        { text -> scope.launch { snackbar.showSnackbar(text) } }
     }
 
-    fun importAndOpen(uri: Uri, kind: DocumentKind?) {
-        if (busy) return
-        busy = true
-        scope.launch {
-            val result = runCatching {
-                withContext(Dispatchers.IO) { repo.importUri(uri, kind) }
-            }
-            busy = false
-            result.onSuccess { entry ->
-                navController.navigate("doc/${entry.id}")
-            }.onFailure {
-                message(it.message ?: "Could not open this document.")
+    val importAndOpen: (Uri, DocumentKind?) -> Unit = remember(scope, repo, navController, message) {
+        { uri, kind ->
+            if (!busy) {
+                busy = true
+                scope.launch {
+                    val result = runCatching {
+                        withContext(Dispatchers.IO) { repo.importUri(uri, kind) }
+                    }
+                    busy = false
+                    result.onSuccess { entry ->
+                        navController.navigate("doc/${entry.id}")
+                    }.onFailure {
+                        message(it.message ?: "Could not open this document.")
+                    }
+                }
             }
         }
     }
@@ -80,15 +77,11 @@ fun LucidRoot(
         if (uri != null) importAndOpen(uri, pickerKind)
     }
 
-    val pickDocument: (DocumentKind?) -> Unit = { kind ->
-        pickerKind = kind
-        picker.launch(DocumentKind.pickerMimes(kind))
-    }
-
-    LaunchedEffect(incoming) {
-        val uri = incoming ?: return@LaunchedEffect
-        incomingUris.value = null
-        importAndOpen(uri, null)
+    val pickDocument: (DocumentKind?) -> Unit = remember(picker) {
+        { kind ->
+            pickerKind = kind
+            picker.launch(DocumentKind.pickerMimes(kind))
+        }
     }
 
     Box(Modifier.fillMaxSize()) {
@@ -97,6 +90,7 @@ fun LucidRoot(
             startDestination = "main",
         ) {
             composable("main") {
+                val docs by repo.docs.collectAsStateWithLifecycle()
                 MainScaffold(
                     docs = docs,
                     repo = repo,
@@ -106,7 +100,7 @@ fun LucidRoot(
                         navController.navigate("doc/${doc.id}")
                     },
                     onPickDocument = pickDocument,
-                    onImportUri = { uri, kind -> importAndOpen(uri, kind) },
+                    onImportUri = importAndOpen,
                     onCreateBlank = { kind ->
                         if (!busy) {
                             busy = true
@@ -131,14 +125,17 @@ fun LucidRoot(
                 arguments = listOf(navArgument("docId") { type = NavType.StringType }),
             ) { entry ->
                 val docId = entry.arguments?.getString("docId")
-                val doc = docs.firstOrNull { it.id == docId }
+                val doc = remember(docId) { docId?.let { repo.doc(it) } }
                 if (doc == null) {
                     LaunchedEffect(docId) { navController.popBackStack() }
                 } else {
                     DocumentRoute(
                         doc = doc,
                         repo = repo,
-                        onBack = { navController.popBackStack() },
+                        onBack = {
+                            repo.flushProgress()
+                            navController.popBackStack()
+                        },
                     )
                 }
             }
@@ -168,7 +165,7 @@ fun LucidRoot(
                             color = LucidTheme.palette.primary,
                         )
                         Spacer(Modifier.width(LucidSpace.md))
-                        Text("Preparing document…", style = MaterialTheme.typography.titleMedium)
+                        Text("Preparing document\u2026", style = MaterialTheme.typography.titleMedium)
                     }
                 }
             }

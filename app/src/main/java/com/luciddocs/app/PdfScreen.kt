@@ -22,8 +22,10 @@ import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.aspectRatio
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
@@ -34,6 +36,7 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.itemsIndexed
+import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.pager.HorizontalPager
 import androidx.compose.foundation.pager.PagerState
 import androidx.compose.foundation.pager.rememberPagerState
@@ -67,6 +70,8 @@ import androidx.compose.material.icons.rounded.Share
 import androidx.compose.material.icons.rounded.StickyNote2
 import androidx.compose.material.icons.rounded.TextFields
 import androidx.compose.material.icons.rounded.Undo
+import androidx.compose.material.icons.rounded.ViewCarousel
+import androidx.compose.material.icons.rounded.ViewStream
 import androidx.compose.material.icons.rounded.ZoomIn
 import androidx.compose.material.icons.rounded.ZoomOut
 import androidx.compose.material3.AlertDialog
@@ -80,14 +85,17 @@ import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.ModalBottomSheet
 import androidx.compose.material3.OutlinedTextField
+import androidx.compose.material3.Slider
 import androidx.compose.material3.SnackbarHostState
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.material3.rememberModalBottomSheetState
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.MutableFloatState
+import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableFloatStateOf
@@ -124,6 +132,7 @@ import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.AnnotatedString
 import androidx.compose.ui.text.input.ImeAction
+import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.IntSize
@@ -177,14 +186,19 @@ fun PdfScreen(
     val app = context.applicationContext as Application
     val scope = rememberCoroutineScope()
     val snackbar = remember { SnackbarHostState() }
-    val message: (String) -> Unit = { text -> scope.launch { snackbar.showSnackbar(text) } }
+    val message: (String) -> Unit = remember(scope, snackbar) {
+        { text -> scope.launch { snackbar.showSnackbar(text) } }
+    }
     val factory = remember(doc.id, repo) { PdfViewModelFactory(app, repo.fileFor(doc)) }
     val vm: PdfViewModel = viewModel(key = "pdf-${doc.id}", factory = factory)
     val io = rememberDocumentIo(doc = doc, repo = repo, scope = scope, onMessage = message) { vm.exportBytes() }
     val reportClipboard = LocalClipboardManager.current
+    val settings by repo.settings.collectAsState()
+    val continuousScroll = settings.pdfContinuousScroll
 
     val zoomState = remember { mutableFloatStateOf(1f) }
     val zoomed by remember { derivedStateOf { zoomState.floatValue > 1.05f } }
+    var continuousPan by remember { mutableStateOf(Offset.Zero) }
     var toolName by rememberSaveable { mutableStateOf(PdfTool.NONE.name) }
     val tool = runCatching { PdfTool.valueOf(toolName) }.getOrDefault(PdfTool.NONE)
     var colorIndex by rememberSaveable { mutableIntStateOf(0) }
@@ -195,6 +209,7 @@ fun PdfScreen(
     var showText by remember { mutableStateOf(false) }
     var showMore by remember { mutableStateOf(false) }
     var showInfo by remember { mutableStateOf(false) }
+    var showGoToPage by remember { mutableStateOf(false) }
     var menuOpen by remember { mutableStateOf(false) }
     var saving by remember { mutableStateOf(false) }
     var initialJumpDone by rememberSaveable { mutableStateOf(false) }
@@ -204,43 +219,117 @@ fun PdfScreen(
     var pageText by remember { mutableStateOf<String?>(null) }
 
     val pagerState = rememberPagerState(pageCount = { vm.pageCount.coerceAtLeast(1) })
-    val currentPage = pagerState.currentPage.coerceIn(0, maxOf(0, vm.pageCount - 1))
+    val listState = rememberLazyListState()
 
-    // Render at screen resolution: sharp at fit-to-page, cheap enough to keep swiping smooth.
+    val continuousCurrentPage by remember {
+        derivedStateOf {
+            val layout = listState.layoutInfo
+            val visible = layout.visibleItemsInfo
+            if (visible.isEmpty()) {
+                listState.firstVisibleItemIndex
+            } else {
+                val center = (layout.viewportStartOffset + layout.viewportEndOffset) / 2
+                visible.minByOrNull { kotlin.math.abs((it.offset + it.size / 2) - center) }?.index
+                    ?: listState.firstVisibleItemIndex
+            }
+        }
+    }
+
+    val currentPage = (if (continuousScroll) continuousCurrentPage else pagerState.currentPage)
+        .coerceIn(0, maxOf(0, vm.pageCount - 1))
+
+    DisposableEffect(doc.id) {
+        onDispose { repo.flushProgress() }
+    }
+
+    // Render at screen resolution: sharp at fit-to-page, cheap enough to keep scrolling smooth.
     val configuration = LocalConfiguration.current
     val renderWidth = remember(configuration.screenWidthDp, configuration.densityDpi) {
         val screenPx = configuration.screenWidthDp * configuration.densityDpi / 160f
         screenPx.roundToInt().coerceIn(720, 1280)
     }
 
-    LaunchedEffect(pagerState, vm.pageCount, vm.revision, renderWidth) {
-        if (vm.pageCount <= 1) return@LaunchedEffect
-        snapshotFlow { pagerState.isScrollInProgress to pagerState.currentPage }
-            .distinctUntilChanged()
-            .collectLatest { (scrolling, page) ->
-                if (scrolling || page !in 0 until vm.pageCount) return@collectLatest
-                delay(180L)
-                val neighbours = listOf(page + 1, page - 1).filter { it in 0 until vm.pageCount }
-                if (neighbours.isNotEmpty()) vm.prefetchPages(neighbours, renderWidth)
+    val jumpToPage: (Int) -> Unit = { target ->
+        val safe = target.coerceIn(0, maxOf(0, vm.pageCount - 1))
+        scope.launch {
+            if (continuousScroll) {
+                listState.scrollToItem(safe)
+            } else {
+                pagerState.animateScrollToPage(safe)
             }
+        }
+    }
+
+    // Reset zoom when toggling continuous scroll or switching pages in single-page mode.
+    LaunchedEffect(continuousScroll) {
+        zoomState.floatValue = 1f
+        continuousPan = Offset.Zero
+        if (!vm.loading && vm.pageCount > 0) {
+            val target = currentPage.coerceIn(0, vm.pageCount - 1)
+            if (continuousScroll) {
+                listState.scrollToItem(target)
+            } else {
+                pagerState.scrollToPage(target)
+            }
+        }
+    }
+
+    LaunchedEffect(pagerState.currentPage, continuousScroll) {
+        if (!continuousScroll) {
+            zoomState.floatValue = 1f
+        }
+    }
+
+    LaunchedEffect(zoomState, continuousScroll) {
+        snapshotFlow { zoomState.floatValue <= 1.05f }
+            .distinctUntilChanged()
+            .collect { atFit -> if (atFit) continuousPan = Offset.Zero }
+    }
+
+    LaunchedEffect(pagerState, listState, continuousScroll, vm.pageCount, vm.revision, renderWidth) {
+        if (vm.pageCount <= 1) return@LaunchedEffect
+        if (continuousScroll) {
+            snapshotFlow { listState.isScrollInProgress to continuousCurrentPage }
+                .distinctUntilChanged()
+                .collectLatest { (scrolling, page) ->
+                    if (scrolling || page !in 0 until vm.pageCount) return@collectLatest
+                    delay(100L)
+                    val neighbours = listOf(page + 1, page + 2, page - 1).filter { it in 0 until vm.pageCount }
+                    if (neighbours.isNotEmpty()) vm.prefetchPages(neighbours, renderWidth)
+                }
+        } else {
+            snapshotFlow { pagerState.isScrollInProgress to pagerState.currentPage }
+                .distinctUntilChanged()
+                .collectLatest { (scrolling, page) ->
+                    if (scrolling || page !in 0 until vm.pageCount) return@collectLatest
+                    delay(120L)
+                    val neighbours = listOf(page + 1, page - 1).filter { it in 0 until vm.pageCount }
+                    if (neighbours.isNotEmpty()) vm.prefetchPages(neighbours, renderWidth)
+                }
+        }
     }
 
     LaunchedEffect(vm.loading, vm.pageCount) {
         if (!vm.loading && vm.pageCount > 0 && !initialJumpDone) {
-            pagerState.scrollToPage(doc.position.coerceIn(0, vm.pageCount - 1))
+            val target = doc.position.coerceIn(0, vm.pageCount - 1)
+            if (continuousScroll) {
+                listState.scrollToItem(target)
+            } else {
+                pagerState.scrollToPage(target)
+            }
             initialJumpDone = true
         }
     }
 
-    LaunchedEffect(pagerState.currentPage, vm.pageCount) {
+    LaunchedEffect(currentPage, vm.pageCount) {
         if (vm.pageCount > 0) {
-            if (pagerState.currentPage > vm.pageCount - 1) {
+            if (!continuousScroll && pagerState.currentPage > vm.pageCount - 1) {
                 pagerState.scrollToPage(vm.pageCount - 1)
             } else {
                 repo.updateProgress(
                     doc.id,
-                    pagerState.currentPage,
-                    pagerState.currentPage.toFloat() / maxOf(1, vm.pageCount - 1),
+                    currentPage,
+                    currentPage.toFloat() / maxOf(1, vm.pageCount - 1),
                 )
             }
         }
@@ -264,7 +353,7 @@ fun PdfScreen(
                     runCatching { context.contentResolver.openInputStream(uri)?.use { it.readBytes() } }.getOrNull()
                 }
                 if (bytes != null) {
-                    vm.addImage(bytes, pagerState.currentPage, message)
+                    vm.addImage(bytes, currentPage, message)
                 } else {
                     message("The selected image could not be read.")
                 }
@@ -289,7 +378,10 @@ fun PdfScreen(
 
     fun setTool(next: PdfTool) {
         toolName = next.name
-        if (next == PdfTool.NONE) zoomState.floatValue = 1f
+        if (next == PdfTool.NONE) {
+            zoomState.floatValue = 1f
+            continuousPan = Offset.Zero
+        }
     }
 
     val saveLocal: () -> Unit = {
@@ -302,12 +394,18 @@ fun PdfScreen(
         }
     }
 
+    val toggleScrollMode: () -> Unit = {
+        val next = !continuousScroll
+        repo.setPdfContinuousScroll(next)
+        message(if (next) "Continuous scroll mode" else "Single-page swipe mode")
+    }
+
     EditorScaffold(
         title = doc.name,
         subtitle = if (vm.loading) {
-            "Opening PDF…"
+            "Opening PDF\u2026"
         } else {
-            "Page ${currentPage + 1} of ${maxOf(1, vm.pageCount)} · ${if (vm.dirty) "Unsaved changes" else "Offline PDF"}"
+            "Page ${currentPage + 1} of ${maxOf(1, vm.pageCount)} \u00B7 ${if (vm.dirty) "Unsaved changes" else "Offline PDF"}"
         },
         onBack = onBack,
         dirty = vm.dirty,
@@ -322,7 +420,21 @@ fun PdfScreen(
                 Icon(Icons.Rounded.Search, contentDescription = "Search in PDF", tint = LucidTheme.palette.text)
             }
             IconButton(
-                onClick = { zoomState.floatValue = if (zoomed) 1f else 2f },
+                onClick = toggleScrollMode,
+                enabled = !vm.loading && vm.error == null,
+            ) {
+                Icon(
+                    imageVector = if (continuousScroll) Icons.Rounded.ViewCarousel else Icons.Rounded.ViewStream,
+                    contentDescription = if (continuousScroll) "Switch to single-page swipe" else "Switch to continuous scroll",
+                    tint = LucidTheme.palette.text,
+                )
+            }
+            IconButton(
+                onClick = {
+                    val nextZoom = if (zoomed) 1f else 2f
+                    zoomState.floatValue = nextZoom
+                    if (nextZoom <= 1.05f) continuousPan = Offset.Zero
+                },
                 enabled = !vm.loading && vm.error == null && (zoomed || tool == PdfTool.NONE),
             ) {
                 Icon(
@@ -486,30 +598,141 @@ fun PdfScreen(
                             )
                         }
                     }
-                    HorizontalPager(
-                        state = pagerState,
-                        userScrollEnabled = tool == PdfTool.NONE && !zoomed,
-                        beyondViewportPageCount = 1,
-                        modifier = Modifier.fillMaxSize(),
-                    ) { pageIndex ->
-                        PdfPage(
-                            index = pageIndex,
-                            vm = vm,
-                            revision = vm.revision,
-                            renderWidth = renderWidth,
-                            isCurrent = pageIndex == currentPage,
-                            zoomState = zoomState,
-                            tool = tool,
-                            color = PdfInkColors[colorIndex.coerceIn(0, PdfInkColors.lastIndex)],
-                            onTextTap = { page, x, y ->
-                                if (tool == PdfTool.NOTE) noteAnchor = page to Offset(x, y) else textAnchor = page to Offset(x, y)
-                            },
+                    if (continuousScroll) {
+                        BoxWithConstraints(Modifier.fillMaxSize().clipToBounds()) {
+                            val viewWidth = constraints.maxWidth.toFloat().coerceAtLeast(1f)
+                            val viewHeight = constraints.maxHeight.toFloat().coerceAtLeast(1f)
+                            val center = Offset(viewWidth / 2f, viewHeight / 2f)
+                            fun clampPan(candidate: Offset, z: Float): Offset {
+                                val maxX = (viewWidth * (z - 1f) / 2f).coerceAtLeast(0f)
+                                val maxY = (viewHeight * (z - 1f) / 2f).coerceAtLeast(0f)
+                                return Offset(candidate.x.coerceIn(-maxX, maxX), candidate.y.coerceIn(-maxY, maxY))
+                            }
+                            val zoomGestureModifier = if (tool == PdfTool.NONE) {
+                                Modifier
+                                    .pointerInput(viewWidth, viewHeight) {
+                                        detectTapGestures(
+                                            onDoubleTap = { tap ->
+                                                if (zoomState.floatValue > 1.05f) {
+                                                    zoomState.floatValue = 1f
+                                                    continuousPan = Offset.Zero
+                                                } else {
+                                                    val target = 2.2f
+                                                    val focal = tap - center
+                                                    zoomState.floatValue = target
+                                                    continuousPan = clampPan(-focal * (target - 1f), target)
+                                                }
+                                            },
+                                        )
+                                    }
+                                    .pointerInput(viewWidth, viewHeight) {
+                                        awaitEachGesture {
+                                            awaitFirstDown(requireUnconsumed = false)
+                                            var transformed = false
+                                            do {
+                                                val event = awaitPointerEvent()
+                                                val pressed = event.changes.filter { it.pressed }
+                                                if (pressed.size >= 2) {
+                                                    val first = pressed[0]
+                                                    val second = pressed[1]
+                                                    val prevDist = (first.previousPosition - second.previousPosition).getDistance()
+                                                    val currDist = (first.position - second.position).getDistance()
+                                                    if (prevDist > 0f && currDist > 0f) {
+                                                        val oldZoom = zoomState.floatValue
+                                                        val nextZoom = (oldZoom * (currDist / prevDist)).coerceIn(1f, 4f)
+                                                        val ratio = nextZoom / oldZoom
+                                                        val centroid = (first.position + second.position) / 2f
+                                                        val prevCentroid = (first.previousPosition + second.previousPosition) / 2f
+                                                        val panDelta = centroid - prevCentroid
+                                                        val focal = centroid - center
+                                                        zoomState.floatValue = nextZoom
+                                                        continuousPan = if (nextZoom <= 1.02f) {
+                                                            Offset.Zero
+                                                        } else {
+                                                            clampPan(focal - (focal - continuousPan) * ratio + panDelta, nextZoom)
+                                                        }
+                                                        transformed = true
+                                                    }
+                                                    pressed.forEach { it.consume() }
+                                                } else if (pressed.size == 1 && (zoomState.floatValue > 1.01f || transformed)) {
+                                                    val change = pressed[0]
+                                                    continuousPan = clampPan(
+                                                        continuousPan + (change.position - change.previousPosition),
+                                                        zoomState.floatValue,
+                                                    )
+                                                    change.consume()
+                                                } else if (pressed.isEmpty()) {
+                                                    break
+                                                }
+                                            } while (event.changes.any { it.pressed })
+                                        }
+                                    }
+                            } else {
+                                Modifier
+                            }
+                            LazyColumn(
+                                state = listState,
+                                userScrollEnabled = tool == PdfTool.NONE && !zoomed,
+                                contentPadding = PaddingValues(horizontal = 8.dp, vertical = 10.dp),
+                                verticalArrangement = Arrangement.spacedBy(8.dp),
+                                modifier = Modifier
+                                    .fillMaxSize()
+                                    .then(zoomGestureModifier)
+                                    .graphicsLayer {
+                                        val z = zoomState.floatValue
+                                        scaleX = z
+                                        scaleY = z
+                                        translationX = continuousPan.x
+                                        translationY = continuousPan.y
+                                    },
+                            ) {
+                                items(
+                                    count = vm.pageCount,
+                                    key = { idx -> "pdf-p-$idx-${vm.revision}" },
+                                ) { pageIndex ->
+                                    PdfContinuousPage(
+                                        index = pageIndex,
+                                        vm = vm,
+                                        revision = vm.revision,
+                                        baseRenderWidth = renderWidth,
+                                        isZoomed = zoomState.floatValue > 1.45f,
+                                        tool = tool,
+                                        color = PdfInkColors[colorIndex.coerceIn(0, PdfInkColors.lastIndex)],
+                                        onTextTap = { page, x, y ->
+                                            if (tool == PdfTool.NOTE) noteAnchor = page to Offset(x, y) else textAnchor = page to Offset(x, y)
+                                        },
+                                    )
+                                }
+                            }
+                        }
+                    } else {
+                        HorizontalPager(
+                            state = pagerState,
+                            userScrollEnabled = tool == PdfTool.NONE && !zoomed,
+                            beyondViewportPageCount = 1,
                             modifier = Modifier.fillMaxSize(),
-                        )
+                        ) { pageIndex ->
+                            PdfPage(
+                                index = pageIndex,
+                                vm = vm,
+                                revision = vm.revision,
+                                renderWidth = renderWidth,
+                                isCurrent = pageIndex == currentPage,
+                                zoomState = zoomState,
+                                tool = tool,
+                                color = PdfInkColors[colorIndex.coerceIn(0, PdfInkColors.lastIndex)],
+                                onTextTap = { page, x, y ->
+                                    if (tool == PdfTool.NOTE) noteAnchor = page to Offset(x, y) else textAnchor = page to Offset(x, y)
+                                },
+                                modifier = Modifier.fillMaxSize(),
+                            )
+                        }
                     }
                     Surface(
+                        onClick = { if (vm.pageCount > 1) showGoToPage = true },
                         shape = CircleShape,
                         color = LucidTheme.palette.chrome.copy(alpha = 0.94f),
+                        shadowElevation = 2.dp,
                         modifier = Modifier
                             .align(Alignment.BottomCenter)
                             .padding(bottom = LucidSpace.md),
@@ -518,7 +741,7 @@ fun PdfScreen(
                             currentPage = currentPage,
                             pageCount = vm.pageCount,
                             zoomState = zoomState,
-                            modifier = Modifier.padding(horizontal = LucidSpace.md, vertical = 6.dp),
+                            modifier = Modifier.padding(horizontal = LucidSpace.lg, vertical = 8.dp),
                         )
                     }
                     if (vm.busy) {
@@ -562,7 +785,7 @@ fun PdfScreen(
                 onDone = { showTools = false },
                 onJump = { target ->
                     showTools = false
-                    scope.launch { pagerState.animateScrollToPage(target.coerceIn(0, maxOf(0, vm.pageCount - 1))) }
+                    jumpToPage(target)
                 },
                 onEditNote = { mark -> editingNote = mark },
             )
@@ -582,13 +805,13 @@ fun PdfScreen(
                 onMessage = message,
                 onJump = { target ->
                     showPages = false
-                    scope.launch { pagerState.animateScrollToPage(target.coerceIn(0, maxOf(0, vm.pageCount - 1))) }
+                    jumpToPage(target)
                 },
                 onInsertBlank = {
                     val insertAt = (currentPage + 1).coerceAtMost(vm.pageCount)
                     vm.insertBlankAt(insertAt, message)
                     showPages = false
-                    scope.launch { pagerState.animateScrollToPage(insertAt.coerceIn(0, maxOf(0, vm.pageCount - 1))) }
+                    jumpToPage(insertAt)
                 },
                 onMerge = {
                     showPages = false
@@ -622,7 +845,7 @@ fun PdfScreen(
                 vm = vm,
                 onJump = { page ->
                     showSearch = false
-                    scope.launch { pagerState.animateScrollToPage(page.coerceIn(0, maxOf(0, vm.pageCount - 1))) }
+                    jumpToPage(page)
                 },
             )
         }
@@ -763,6 +986,10 @@ fun PdfScreen(
             ) {
                 Text("More tools", style = MaterialTheme.typography.titleLarge, color = LucidTheme.palette.text)
                 Spacer(Modifier.height(LucidSpace.sm))
+                PdfSheetAction(
+                    if (continuousScroll) Icons.Rounded.ViewCarousel else Icons.Rounded.ViewStream,
+                    if (continuousScroll) "Switch to single-page swipe" else "Switch to continuous scroll",
+                ) { showMore = false; toggleScrollMode() }
                 PdfSheetAction(Icons.Rounded.Description, "Arrange pages") { showMore = false; showPages = true }
                 PdfSheetAction(Icons.Rounded.Assignment, "Fill form fields") { showMore = false; showForms = true }
                 PdfSheetAction(Icons.Rounded.Search, "Search in document") { showMore = false; showSearch = true }
@@ -780,11 +1007,23 @@ fun PdfScreen(
                         vm.clearAnnotations(currentPage)
                     }
                 }
-                PdfSheetAction(Icons.Rounded.Save, "Save a copy…") { showMore = false; io.saveCopy(doc.name) }
+                PdfSheetAction(Icons.Rounded.Save, "Save a copy\u2026") { showMore = false; io.saveCopy(doc.name) }
                 PdfSheetAction(Icons.Rounded.Share, "Share") { showMore = false; io.share(doc.name) }
                 PdfSheetAction(Icons.Rounded.Info, "About PDF editing") { showMore = false; showInfo = true }
             }
         }
+    }
+
+    if (showGoToPage && vm.pageCount > 1) {
+        PdfGoToPageDialog(
+            currentPage = currentPage,
+            pageCount = vm.pageCount,
+            onJump = { page ->
+                showGoToPage = false
+                jumpToPage(page)
+            },
+            onDismiss = { showGoToPage = false },
+        )
     }
 
     if (showInfo) {
@@ -793,7 +1032,7 @@ fun PdfScreen(
             title = { Text("Offline PDF editing", style = MaterialTheme.typography.titleLarge) },
             text = {
                 Text(
-                    "Pinch anywhere on a page to zoom smoothly from 1× to 4× and drag to pan; the toolbar button jumps between fit and 200%. Highlights, underlines, strikethroughs, ink strokes and sticky notes are stored as real PDF annotation objects, so other PDF readers list and show them too. Text stamps, signatures and images are added as a new page layer when you save. Existing page content stays intact. Page rotation, reordering, insertion, deletion, extraction and PDF merging update the page tree. Text, checkbox and list form fields can be filled; digital-signature fields and XFA-only forms are not signed or rewritten here.",
+                    "Double-tap or pinch anywhere to zoom smoothly from 1\u00D7 to 4\u00D7, and tap the page counter pill to jump to any page. Switch between continuous vertical scroll and single-page swipe from the top toolbar. Highlights, underlines, strikethroughs, ink strokes and sticky notes are stored as real PDF annotation objects, so other PDF readers list and show them too. Text stamps, signatures and images are added as a new page layer when you save.",
                     style = MaterialTheme.typography.bodyMedium,
                     color = LucidTheme.palette.textSecondary,
                 )
@@ -829,6 +1068,181 @@ private fun PdfPageCounter(
 }
 
 @Composable
+private fun PdfGoToPageDialog(
+    currentPage: Int,
+    pageCount: Int,
+    onJump: (Int) -> Unit,
+    onDismiss: () -> Unit,
+) {
+    val maxPage = maxOf(1, pageCount)
+    var input by remember(currentPage) { mutableStateOf((currentPage + 1).toString()) }
+    var sliderPage by remember(currentPage) { mutableFloatStateOf((currentPage + 1).toFloat()) }
+
+    AlertDialog(
+        onDismissRequest = onDismiss,
+        title = { Text("Go to page", style = MaterialTheme.typography.titleLarge) },
+        text = {
+            Column {
+                OutlinedTextField(
+                    value = input,
+                    onValueChange = { raw ->
+                        val digits = raw.filter { it.isDigit() }.take(6)
+                        input = digits
+                        digits.toIntOrNull()?.let { n ->
+                            sliderPage = n.coerceIn(1, maxPage).toFloat()
+                        }
+                    },
+                    label = { Text("Page (1\u2013$maxPage)") },
+                    singleLine = true,
+                    keyboardOptions = KeyboardOptions(
+                        keyboardType = KeyboardType.Number,
+                        imeAction = ImeAction.Go,
+                    ),
+                    keyboardActions = KeyboardActions(
+                        onGo = {
+                            val target = input.toIntOrNull()?.coerceIn(1, maxPage) ?: (currentPage + 1)
+                            onJump(target - 1)
+                        },
+                    ),
+                    shape = MaterialTheme.shapes.medium,
+                    modifier = Modifier.fillMaxWidth(),
+                )
+                Spacer(Modifier.height(LucidSpace.md))
+                Slider(
+                    value = sliderPage,
+                    onValueChange = { v ->
+                        sliderPage = v
+                        input = v.roundToInt().coerceIn(1, maxPage).toString()
+                    },
+                    valueRange = 1f..maxPage.toFloat(),
+                )
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                ) {
+                    TextButton(onClick = { onJump(0) }) { Text("First") }
+                    TextButton(onClick = { onJump(maxPage - 1) }) { Text("Last ($maxPage)") }
+                }
+            }
+        },
+        confirmButton = {
+            TextButton(
+                onClick = {
+                    val target = input.toIntOrNull()?.coerceIn(1, maxPage) ?: sliderPage.roundToInt().coerceIn(1, maxPage)
+                    onJump(target - 1)
+                },
+            ) { Text("Go") }
+        },
+        dismissButton = {
+            TextButton(onClick = onDismiss) { Text("Cancel") }
+        },
+        containerColor = LucidTheme.palette.card,
+        shape = MaterialTheme.shapes.large,
+    )
+}
+
+@Composable
+private fun PdfContinuousPage(
+    index: Int,
+    vm: PdfViewModel,
+    revision: Int,
+    baseRenderWidth: Int,
+    isZoomed: Boolean,
+    tool: PdfTool,
+    color: Int,
+    onTextTap: (Int, Float, Float) -> Unit,
+) {
+    val aspect = vm.pageAspects.getOrElse(index) { 0.707f }.coerceIn(0.2f, 5f)
+    val targetWidth = if (isZoomed) minOf(baseRenderWidth * 2, 2048) else baseRenderWidth
+    var bitmap by remember(index, revision) {
+        mutableStateOf(
+            vm.cachedPage(index, targetWidth) ?: vm.cachedPage(index, baseRenderWidth),
+        )
+    }
+    var failed by remember(index, revision) { mutableStateOf(false) }
+
+    LaunchedEffect(index, revision, targetWidth) {
+        val cached = vm.cachedPage(index, targetWidth)
+        if (cached != null) {
+            bitmap = cached
+            failed = false
+            return@LaunchedEffect
+        }
+        when (val outcome = vm.renderPageOutcome(index, targetWidth, foregroundOnly = false)) {
+            is PdfRenderOutcome.Ready -> {
+                bitmap = outcome.bitmap
+                failed = false
+            }
+            PdfRenderOutcome.Failed -> {
+                if (bitmap == null) failed = true
+            }
+            PdfRenderOutcome.Skipped -> Unit
+        }
+    }
+
+    LaunchedEffect(index, revision, baseRenderWidth, vm.cacheVersion) {
+        if (bitmap == null) {
+            vm.cachedPage(index, baseRenderWidth)?.let {
+                bitmap = it
+                failed = false
+            }
+        }
+    }
+
+    val pageMarks = remember(vm.marks, index) { vm.marks.filter { it.page == index } }
+    val pageStamps = remember(vm.stamps, index) { vm.stamps.filter { it.page == index } }
+    val displayWidth = vm.pageDisplayWidths.getOrElse(index) { 595f }
+
+    Surface(
+        shape = MaterialTheme.shapes.small,
+        color = Color.White,
+        shadowElevation = 2.dp,
+        modifier = Modifier
+            .fillMaxWidth()
+            .aspectRatio(aspect),
+    ) {
+        Box(Modifier.fillMaxSize().background(Color.White)) {
+            val current = bitmap
+            if (current != null) {
+                val imageBitmap = remember(current) { current.asImageBitmap() }
+                Image(
+                    bitmap = imageBitmap,
+                    contentDescription = "Page ${index + 1}",
+                    contentScale = ContentScale.Fit,
+                    modifier = Modifier.matchParentSize(),
+                )
+            } else if (failed) {
+                Text(
+                    "This page could not be rendered.",
+                    color = Color(0xFFB3261E),
+                    style = MaterialTheme.typography.bodyMedium,
+                    modifier = Modifier
+                        .align(Alignment.Center)
+                        .padding(LucidSpace.lg),
+                )
+            } else {
+                CircularProgressIndicator(
+                    color = LucidTheme.palette.primary,
+                    modifier = Modifier.align(Alignment.Center).size(28.dp),
+                    strokeWidth = 2.5.dp,
+                )
+            }
+            PdfOverlay(
+                pageIndex = index,
+                marks = pageMarks,
+                stamps = pageStamps,
+                displayWidthPt = displayWidth,
+                tool = tool,
+                color = color,
+                onAdd = { type, points -> vm.addMark(index, type, points, color) },
+                onTextTap = { x, y -> onTextTap(index, x, y) },
+                modifier = Modifier.matchParentSize(),
+            )
+        }
+    }
+}
+
+@Composable
 private fun PdfPage(
     index: Int,
     vm: PdfViewModel,
@@ -842,19 +1256,32 @@ private fun PdfPage(
     modifier: Modifier = Modifier,
 ) {
     val aspect = vm.pageAspects.getOrElse(index) { 0.707f }
-    var bitmap by remember(index, revision, renderWidth) { mutableStateOf(vm.cachedPage(index, renderWidth)) }
+    val wantHiRes by remember { derivedStateOf { zoomState.floatValue > 1.45f } }
+    val activeWidth = if (wantHiRes && isCurrent) minOf(renderWidth * 2, 2048) else renderWidth
+
+    var bitmap by remember(index, revision, renderWidth) {
+        mutableStateOf(vm.cachedPage(index, renderWidth))
+    }
     var failed by remember(index, revision, renderWidth) { mutableStateOf(false) }
     var pan by remember(index) { mutableStateOf(Offset.Zero) }
 
-    LaunchedEffect(index, revision, renderWidth, isCurrent) {
+    LaunchedEffect(index, revision, activeWidth, isCurrent) {
         if (!isCurrent) {
             if (bitmap == null) bitmap = vm.cachedPage(index, renderWidth)
             return@LaunchedEffect
         }
         vm.setForegroundPage(index)
         failed = false
-        val result = vm.renderPage(index, renderWidth, foregroundOnly = true)
-        if (result != null) bitmap = result else if (bitmap == null) failed = true
+        val cached = vm.cachedPage(index, activeWidth)
+        if (cached != null) {
+            bitmap = cached
+            return@LaunchedEffect
+        }
+        when (val outcome = vm.renderPageOutcome(index, activeWidth, foregroundOnly = true)) {
+            is PdfRenderOutcome.Ready -> bitmap = outcome.bitmap
+            PdfRenderOutcome.Failed -> if (bitmap == null) failed = true
+            PdfRenderOutcome.Skipped -> Unit
+        }
     }
 
     LaunchedEffect(index, revision, renderWidth, vm.cacheVersion) {
@@ -923,42 +1350,68 @@ private fun PdfPage(
         val padV = with(density) { 10.dp.toPx() }
         val viewWidth = (constraints.maxWidth - padH * 2f).coerceAtLeast(1f)
         val viewHeight = (constraints.maxHeight - padV * 2f).coerceAtLeast(1f)
+        val center = Offset(constraints.maxWidth / 2f, constraints.maxHeight / 2f)
         fun clamped(candidate: Offset, zoomValue: Float): Offset {
             val maxX = ((fitWidthPx * zoomValue - viewWidth) / 2f).coerceAtLeast(0f)
             val maxY = ((fitHeightPx * zoomValue - viewHeight) / 2f).coerceAtLeast(0f)
             return Offset(candidate.x.coerceIn(-maxX, maxX), candidate.y.coerceIn(-maxY, maxY))
         }
         val gestureModifier = if (tool == PdfTool.NONE) {
-            Modifier.pointerInput(index, fitWidthPx, fitHeightPx, viewWidth, viewHeight) {
-                awaitEachGesture {
-                    awaitFirstDown(requireUnconsumed = false)
-                    var transformed = false
-                    do {
-                        val event = awaitPointerEvent()
-                        val pressed = event.changes.filter { it.pressed }
-                        if (pressed.size >= 2) {
-                            val first = pressed[0]
-                            val second = pressed[1]
-                            val previousDistance = (first.previousPosition - second.previousPosition).getDistance()
-                            val distance = (first.position - second.position).getDistance()
-                            if (previousDistance > 0f && distance > 0f) {
-                                val nextZoom = (zoomState.floatValue * (distance / previousDistance)).coerceIn(1f, 4f)
-                                val panDelta = ((first.position - first.previousPosition) + (second.position - second.previousPosition)) / 2f
-                                zoomState.floatValue = nextZoom
-                                pan = clamped(pan + panDelta, nextZoom)
-                                transformed = true
+            Modifier
+                .pointerInput(index, fitWidthPx, fitHeightPx, viewWidth, viewHeight) {
+                    detectTapGestures(
+                        onDoubleTap = { tap ->
+                            if (zoomState.floatValue > 1.05f) {
+                                zoomState.floatValue = 1f
+                                pan = Offset.Zero
+                            } else {
+                                val target = 2.2f
+                                val focal = tap - center
+                                zoomState.floatValue = target
+                                pan = clamped(-focal * (target - 1f), target)
                             }
-                            pressed.forEach { it.consume() }
-                        } else if (pressed.size == 1 && (zoomState.floatValue > 1.01f || transformed)) {
-                            val change = pressed[0]
-                            pan = clamped(pan + (change.position - change.previousPosition), zoomState.floatValue)
-                            change.consume()
-                        } else if (pressed.isEmpty()) {
-                            break
-                        }
-                    } while (event.changes.any { it.pressed })
+                        },
+                    )
                 }
-            }
+                .pointerInput(index, fitWidthPx, fitHeightPx, viewWidth, viewHeight) {
+                    awaitEachGesture {
+                        awaitFirstDown(requireUnconsumed = false)
+                        var transformed = false
+                        do {
+                            val event = awaitPointerEvent()
+                            val pressed = event.changes.filter { it.pressed }
+                            if (pressed.size >= 2) {
+                                val first = pressed[0]
+                                val second = pressed[1]
+                                val previousDistance = (first.previousPosition - second.previousPosition).getDistance()
+                                val distance = (first.position - second.position).getDistance()
+                                if (previousDistance > 0f && distance > 0f) {
+                                    val oldZoom = zoomState.floatValue
+                                    val nextZoom = (oldZoom * (distance / previousDistance)).coerceIn(1f, 4f)
+                                    val ratio = nextZoom / oldZoom
+                                    val centroid = (first.position + second.position) / 2f
+                                    val prevCentroid = (first.previousPosition + second.previousPosition) / 2f
+                                    val panDelta = centroid - prevCentroid
+                                    val focal = centroid - center
+                                    zoomState.floatValue = nextZoom
+                                    pan = if (nextZoom <= 1.02f) {
+                                        Offset.Zero
+                                    } else {
+                                        clamped(focal - (focal - pan) * ratio + panDelta, nextZoom)
+                                    }
+                                    transformed = true
+                                }
+                                pressed.forEach { it.consume() }
+                            } else if (pressed.size == 1 && (zoomState.floatValue > 1.01f || transformed)) {
+                                val change = pressed[0]
+                                pan = clamped(pan + (change.position - change.previousPosition), zoomState.floatValue)
+                                change.consume()
+                            } else if (pressed.isEmpty()) {
+                                break
+                            }
+                        } while (event.changes.any { it.pressed })
+                    }
+                }
         } else {
             Modifier
         }
@@ -973,7 +1426,7 @@ private fun PdfPage(
             Surface(
                 shape = MaterialTheme.shapes.small,
                 color = Color.White,
-                shadowElevation = 1.dp,
+                shadowElevation = 2.dp,
                 modifier = Modifier
                     .width(fitWidth)
                     .height(fitHeight)

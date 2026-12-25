@@ -57,9 +57,13 @@ class LibraryStore(private val app: Application) {
             sharedDir.mkdirs()
             cleanStaleSharedCache()
             val loadedDocs = loadDocs()
+            var merged = false
             _docs.update { current ->
                 if (current.isEmpty()) loadedDocs
-                else (current + loadedDocs).distinctBy { it.id }
+                else {
+                    merged = true
+                    (current + loadedDocs).distinctBy { it.id }
+                }
             }
             val loadedBookmarks = loadBookmarks()
             _bookmarks.update { current ->
@@ -67,6 +71,9 @@ class LibraryStore(private val app: Application) {
                 else (current + loadedBookmarks).distinctBy { Triple(it.docId, it.chapter, it.paragraph) }
             }
             initialLoaded.set(true)
+            if (merged) {
+                writeDocsSnapshot()
+            }
         }
     }
 
@@ -180,21 +187,34 @@ class LibraryStore(private val app: Application) {
     /** Removes the private working copy and metadata. The user's original file is untouched. */
     fun deleteDoc(id: String) {
         val entry = doc(id) ?: return
-        fileFor(entry).delete()
+        val targetFile = fileFor(entry)
         _docs.update { list -> list.filterNot { it.id == id } }
+        _bookmarks.update { list -> list.filterNot { it.docId == id } }
         persistDocs()
+        persistBookmarks()
+        ioScope.launch { runCatching { targetFile.delete() } }
     }
 
     fun clearLibrary() {
-        _docs.value.forEach { fileFor(it).delete() }
+        val targetFiles = _docs.value.map { fileFor(it) }
         _docs.value = emptyList()
+        _bookmarks.value = emptyList()
         persistDocs()
+        persistBookmarks()
+        ioScope.launch { targetFiles.forEach { runCatching { it.delete() } } }
+    }
+
+    fun flushProgress() {
+        if (progressPersistJob?.isActive == true) {
+            persistDocs()
+        }
     }
 
     fun writeToUri(uri: Uri, bytes: ByteArray) {
-        val out = app.contentResolver.openOutputStream(uri, "w")
+        val out = runCatching { app.contentResolver.openOutputStream(uri, "wt") }.getOrNull()
+            ?: app.contentResolver.openOutputStream(uri, "w")
             ?: throw IllegalStateException("The destination could not be opened for writing.")
-        out.use { it.write(bytes) }
+        out.buffered(COPY_BUFFER_BYTES).use { it.write(bytes) }
     }
 
     fun sharedFile(name: String, bytes: ByteArray): Uri {
@@ -255,6 +275,11 @@ class LibraryStore(private val app: Application) {
     fun setFolderTree(uri: String?) {
         _settings.update { it.copy(folderTreeUri = uri) }
         prefs.edit().putString(KEY_TREE, uri).apply()
+    }
+
+    fun setPdfContinuousScroll(enabled: Boolean) {
+        _settings.update { it.copy(pdfContinuousScroll = enabled) }
+        prefs.edit().putBoolean(KEY_PDF_CONTINUOUS, enabled).apply()
     }
 
     fun updateReaderSettings(transform: (ReaderSettings) -> ReaderSettings) {
@@ -323,10 +348,12 @@ class LibraryStore(private val app: Application) {
 
     private fun queryName(uri: Uri): String? {
         var name: String? = null
-        app.contentResolver.query(uri, arrayOf(OpenableColumns.DISPLAY_NAME), null, null, null)?.use { cursor ->
-            if (cursor.moveToFirst()) {
-                val index = cursor.getColumnIndex(OpenableColumns.DISPLAY_NAME)
-                if (index >= 0) name = cursor.getString(index)
+        runCatching {
+            app.contentResolver.query(uri, arrayOf(OpenableColumns.DISPLAY_NAME), null, null, null)?.use { cursor ->
+                if (cursor.moveToFirst()) {
+                    val index = cursor.getColumnIndex(OpenableColumns.DISPLAY_NAME)
+                    if (index >= 0) name = cursor.getString(index)
+                }
             }
         }
         return name ?: uri.lastPathSegment?.substringAfterLast('/')
@@ -387,8 +414,8 @@ class LibraryStore(private val app: Application) {
     }
 
     private fun writeDocsSnapshot() {
+        if (!initialLoaded.get()) return
         val snapshot = _docs.value
-        if (!initialLoaded.get() && snapshot.isEmpty()) return
         val array = JSONArray()
         snapshot.forEach { array.put(it.toJson()) }
         prefs.edit().putString(KEY_DOCS, array.toString()).apply()
@@ -429,6 +456,7 @@ class LibraryStore(private val app: Application) {
         theme = runCatching { ThemeMode.valueOf(prefs.getString(KEY_THEME, null) ?: "") }
             .getOrDefault(ThemeMode.SYSTEM),
         folderTreeUri = prefs.getString(KEY_TREE, null),
+        pdfContinuousScroll = prefs.getBoolean(KEY_PDF_CONTINUOUS, true),
     )
 
     private fun loadReaderSettings(): ReaderSettings = ReaderSettings(
@@ -482,6 +510,7 @@ class LibraryStore(private val app: Application) {
         const val KEY_DOCS = "docs"
         const val KEY_THEME = "theme"
         const val KEY_TREE = "tree_uri"
+        const val KEY_PDF_CONTINUOUS = "pdf_continuous_scroll"
         const val KEY_READER_SIZE = "reader_size"
         const val KEY_READER_FONT = "reader_font"
         const val KEY_READER_LINE = "reader_line"

@@ -158,10 +158,12 @@ class WordSession : Closeable {
         val blocks = mutableListOf<WordBlock>()
         val x = xwpf
         if (x != null) {
-            fun imageId(data: XWPFPictureData): String = pictureIds.getOrPut(data) {
-                val id = "word-img-${nextPicture++}"
-                images[id] = data.data
-                id
+            fun imageId(data: XWPFPictureData): String {
+                val id = pictureIds.getOrPut(data) { "word-img-${nextPicture++}" }
+                if (id !in images) {
+                    images[id] = data.data
+                }
+                return id
             }
             for ((bodyIndex, element) in x.bodyElements.withIndex()) {
                 when (element) {
@@ -748,7 +750,9 @@ class WordViewModel(app: Application, private val file: File) : AndroidViewModel
             var sample = 1
             while (maxOf(bounds.outWidth, bounds.outHeight) / sample > 1800) sample *= 2
             val options = BitmapFactory.Options().apply { inSampleSize = sample }
-            runCatching { BitmapFactory.decodeByteArray(bytes, 0, bytes.size, options)?.asImageBitmap() }.getOrNull()
+            runCatching {
+                BitmapFactory.decodeByteArray(bytes, 0, bytes.size, options)?.also { it.prepareToDraw() }?.asImageBitmap()
+            }.getOrNull()
         }
         if (decoded != null) imageCache.put(id, decoded)
         return decoded

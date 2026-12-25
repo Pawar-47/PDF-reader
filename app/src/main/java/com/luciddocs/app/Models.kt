@@ -107,6 +107,7 @@ enum class ThemeMode(val label: String) {
 data class AppSettings(
     val theme: ThemeMode = ThemeMode.SYSTEM,
     val folderTreeUri: String? = null,
+    val pdfContinuousScroll: Boolean = true,
 )
 
 /**

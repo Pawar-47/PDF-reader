@@ -4,6 +4,8 @@ import android.app.Application
 import android.graphics.Bitmap
 import android.graphics.BitmapFactory
 import android.graphics.Color
+import android.graphics.pdf.PdfRenderer as AndroidPdfRenderer
+import android.os.ParcelFileDescriptor
 import android.util.LruCache
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
@@ -43,7 +45,9 @@ import com.tom_roush.pdfbox.rendering.ImageType
 import com.tom_roush.pdfbox.rendering.PDFRenderer
 import com.tom_roush.pdfbox.text.PDFTextStripper
 import com.tom_roush.pdfbox.util.Matrix
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.Job
 import kotlinx.coroutines.currentCoroutineContext
 import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.launch
@@ -55,6 +59,12 @@ import java.io.ByteArrayOutputStream
 import java.io.Closeable
 import java.io.File
 import kotlin.math.roundToInt
+
+sealed interface PdfRenderOutcome {
+    data class Ready(val bitmap: Bitmap) : PdfRenderOutcome
+    data object Skipped : PdfRenderOutcome
+    data object Failed : PdfRenderOutcome
+}
 
 enum class PdfMarkType { INK, HIGHLIGHT, UNDERLINE, STRIKEOUT, TEXT, SIGNATURE, NOTE }
 
@@ -740,21 +750,32 @@ class PdfViewModelFactory(
 
 class PdfViewModel(app: Application, private val file: File) : AndroidViewModel(app) {
     private var session: PdfSession? = null
+    private val sessionMutex = Mutex()
+
+    private val nativeLock = Any()
+    private var nativeFd: ParcelFileDescriptor? = null
+    private var nativeRenderer: AndroidPdfRenderer? = null
+    private var nativeVersion = 0
+
     private var fontBytes: ByteArray = ByteArray(0)
     private var structuralDirty = false
     private var formDirty = false
     private var nextId = 1L
+    private var searchJob: Job? = null
 
-    /** Byte-budgeted LRU of rendered pages so swiping back and forth stays instant without GC churn. */
+    /** Byte-budgeted LRU of rendered pages so swiping/scrolling stays instant without GC churn. */
     private val renderCache = object : LruCache<String, Bitmap>(computeRenderCacheBytes()) {
         override fun sizeOf(key: String, value: Bitmap): Int = value.allocationByteCount.coerceAtLeast(1)
     }
     private val renderMutex = Mutex()
     private var renderEpoch = 0
 
-    /** Page currently on screen; renders for pages the user has already swept past are skipped. */
+    /** Page currently on screen; stale foreground renders are dropped cleanly. */
     @Volatile
     private var foregroundPage = -1
+
+    @Volatile
+    private var cleared = false
 
     var loading by mutableStateOf(true)
         private set
@@ -793,29 +814,109 @@ class PdfViewModel(app: Application, private val file: File) : AndroidViewModel(
         load()
     }
 
+    private fun scratchDirectory(): File =
+        File(getApplication<Application>().cacheDir, "pdfbox_scratch").apply { mkdirs() }
+
+    private fun openNativeRendererLocked(): Triple<Int, List<Float>, List<Float>> {
+        val fd = ParcelFileDescriptor.open(file, ParcelFileDescriptor.MODE_READ_ONLY)
+        val renderer = try {
+            AndroidPdfRenderer(fd)
+        } catch (t: Throwable) {
+            runCatching { fd.close() }
+            throw t
+        }
+        val count = renderer.pageCount
+        val aspects = ArrayList<Float>(count)
+        val widths = ArrayList<Float>(count)
+        for (i in 0 until count) {
+            val page = renderer.openPage(i)
+            try {
+                val w = page.width.coerceAtLeast(1).toFloat()
+                val h = page.height.coerceAtLeast(1).toFloat()
+                aspects.add((w / h).coerceIn(0.2f, 5f))
+                widths.add(w)
+            } finally {
+                page.close()
+            }
+        }
+        closeNativeRendererLocked()
+        nativeFd = fd
+        nativeRenderer = renderer
+        nativeVersion++
+        return Triple(count, aspects, widths)
+    }
+
+    private fun closeNativeRendererLocked() {
+        runCatching { nativeRenderer?.close() }
+        nativeRenderer = null
+        runCatching { nativeFd?.close() }
+        nativeFd = null
+    }
+
     private fun load() {
         viewModelScope.launch {
-            val result = withContext(Dispatchers.IO) {
+            val fastResult = withContext(Dispatchers.IO) {
                 runCatching {
-                    val app = getApplication<Application>()
-                    LucidApp.ensurePdfBoxInitialized(app)
-                    val font = LucidApp.lucidFontBytes(app)
-                    fontBytes = font
-                    val scratchDir = File(app.cacheDir, "pdfbox_scratch").apply { mkdirs() }
-                    PdfSession(file, font, scratchDir)
+                    synchronized(nativeLock) {
+                        if (cleared) error("Viewer closed.")
+                        openNativeRendererLocked()
+                    }
                 }
             }
-            result.onSuccess { loaded ->
-                session = loaded
+            if (cleared) return@launch
+            fastResult.onSuccess { (count, aspects, widths) ->
                 clearRenderCache()
+                renderEpoch++
+                pageCount = count
+                pageAspects = aspects.ifEmpty { List(count) { 0.707f } }
+                pageDisplayWidths = widths.ifEmpty { List(count) { 595f } }
+                revision++
                 loading = false
-                refreshState(loaded)
-            }.onFailure { throwable ->
-                loading = false
-                error = when (throwable) {
-                    is InvalidPasswordException -> "This PDF is password-protected. Remove the password before opening it in Lucid Docs."
-                    else -> throwable.message ?: "The PDF could not be opened."
+            }.onFailure { nativeFailure ->
+                // Fall back to PDFBox (also provides exact password-protected error messages).
+                val pdfBoxResult = withContext(Dispatchers.IO) {
+                    runCatching { openPdfBoxSessionInternal() }
                 }
+                if (cleared) return@launch
+                pdfBoxResult.onSuccess { loaded ->
+                    clearRenderCache()
+                    loading = false
+                    refreshState(loaded)
+                }.onFailure { throwable ->
+                    loading = false
+                    error = when {
+                        throwable is InvalidPasswordException || nativeFailure is SecurityException ->
+                            "This PDF is password-protected. Remove the password before opening it in Lucid Docs."
+                        else -> throwable.message ?: nativeFailure.message ?: "The PDF could not be opened."
+                    }
+                }
+            }
+        }
+    }
+
+    private fun openPdfBoxSessionInternal(): PdfSession {
+        val app = getApplication<Application>()
+        LucidApp.ensurePdfBoxInitialized(app)
+        val font = fontBytes.ifEmpty {
+            LucidApp.lucidFontBytes(app).also { fontBytes = it }
+        }
+        return PdfSession(file, font, scratchDirectory())
+    }
+
+    private suspend fun ensurePdfBoxSession(showBusyIfNeeded: Boolean = false): PdfSession? {
+        session?.let { return it }
+        return sessionMutex.withLock {
+            session?.let { return@withLock it }
+            if (cleared) return@withLock null
+            if (showBusyIfNeeded) busy = true
+            try {
+                val loaded = withContext(Dispatchers.IO) {
+                    runCatching { openPdfBoxSessionInternal() }
+                }
+                loaded.onSuccess { session = it }
+                loaded.getOrNull()
+            } finally {
+                if (showBusyIfNeeded) busy = false
             }
         }
     }
@@ -841,54 +942,113 @@ class PdfViewModel(app: Application, private val file: File) : AndroidViewModel(
         dirty = structuralDirty || formDirty || marks.isNotEmpty() || stamps.isNotEmpty()
     }
 
-    private fun renderKey(loaded: PdfSession, index: Int, targetWidthPx: Int): String =
-        "${loaded.version}:$renderEpoch:$index:$targetWidthPx"
+    private fun useNativeRenderer(): Boolean =
+        !structuralDirty && !formDirty && synchronized(nativeLock) { nativeRenderer != null }
+
+    private fun renderKey(index: Int, targetWidthPx: Int): String {
+        val sourceVersion = if (useNativeRenderer()) "n$nativeVersion" else "p${session?.version ?: 0}"
+        return "$sourceVersion:$renderEpoch:$index:$targetWidthPx"
+    }
 
     private fun clearRenderCache() {
         renderCache.evictAll()
     }
 
     /** Returns an already rendered page immediately, if one is still cached. */
-    fun cachedPage(index: Int, targetWidthPx: Int): Bitmap? {
-        val loaded = session ?: return null
-        return renderCache.get(renderKey(loaded, index, targetWidthPx))?.takeIf { !it.isRecycled }
+    fun cachedPage(index: Int, targetWidthPx: Int): Bitmap? =
+        renderCache.get(renderKey(index, targetWidthPx))?.takeIf { !it.isRecycled }
+
+    private fun renderWithNativeLocked(index: Int, targetWidthPx: Int): Bitmap? {
+        val renderer = nativeRenderer ?: return null
+        if (cleared || index !in 0 until renderer.pageCount) return null
+        val page = renderer.openPage(index)
+        return try {
+            val safeW = page.width.coerceAtLeast(1)
+            val safeH = page.height.coerceAtLeast(1)
+            var outW = targetWidthPx.coerceIn(120, 2048)
+            var outH = ((safeH.toFloat() / safeW.toFloat()) * outW).roundToInt().coerceAtLeast(1)
+            if (outH > 3200) {
+                val factor = 3200f / outH.toFloat()
+                outH = 3200
+                outW = (outW * factor).roundToInt().coerceAtLeast(1)
+            }
+            val bitmap = Bitmap.createBitmap(outW, outH, Bitmap.Config.ARGB_8888)
+            bitmap.eraseColor(Color.WHITE)
+            page.render(bitmap, null, null, AndroidPdfRenderer.Page.RENDER_MODE_FOR_DISPLAY)
+            bitmap
+        } finally {
+            page.close()
+        }
     }
 
     /**
-     * Renders a page into the cache. When [foregroundOnly] is true the render is dropped if the
-     * user has already moved to a different page while waiting for the renderer, so a quick swipe
-     * across several pages no longer queues renders nobody will look at.
+     * Renders a page into the cache, distinguishing skipped/cancelled renders from genuine failures.
      */
-    suspend fun renderPage(index: Int, targetWidthPx: Int, foregroundOnly: Boolean = false): Bitmap? =
-        withContext(Dispatchers.IO) {
-            val loaded = session ?: return@withContext null
-            val key = renderKey(loaded, index, targetWidthPx)
-            renderCache.get(key)?.takeIf { !it.isRecycled }?.let { return@withContext it }
-            renderMutex.withLock {
+    suspend fun renderPageOutcome(
+        index: Int,
+        targetWidthPx: Int,
+        foregroundOnly: Boolean = false,
+    ): PdfRenderOutcome = withContext(Dispatchers.IO) {
+        if (cleared || index !in 0 until pageCount) return@withContext PdfRenderOutcome.Skipped
+        val key = renderKey(index, targetWidthPx)
+        renderCache.get(key)?.takeIf { !it.isRecycled }?.let { return@withContext PdfRenderOutcome.Ready(it) }
+        renderMutex.withLock {
+            try {
                 currentCoroutineContext().ensureActive()
-                if (foregroundOnly && foregroundPage != index) return@withLock null
-                renderCache.get(key)?.takeIf { !it.isRecycled }?.let { return@withLock it }
+                if (cleared || (foregroundOnly && foregroundPage != index)) return@withLock PdfRenderOutcome.Skipped
+                renderCache.get(key)?.takeIf { !it.isRecycled }?.let { return@withLock PdfRenderOutcome.Ready(it) }
                 currentCoroutineContext().ensureActive()
-                if (foregroundOnly && foregroundPage != index) return@withLock null
-                val rendered = runCatching { loaded.renderPage(index, targetWidthPx) }.getOrNull() ?: return@withLock null
+                if (cleared || (foregroundOnly && foregroundPage != index)) return@withLock PdfRenderOutcome.Skipped
+
+                val rendered: Bitmap? = if (useNativeRenderer()) {
+                    runCatching {
+                        synchronized(nativeLock) { renderWithNativeLocked(index, targetWidthPx) }
+                    }.getOrNull() ?: session?.let { loaded ->
+                        runCatching { loaded.renderPage(index, targetWidthPx) }.getOrNull()
+                    }
+                } else {
+                    val loaded = session ?: ensurePdfBoxSession(showBusyIfNeeded = false)
+                    loaded?.let { runCatching { it.renderPage(index, targetWidthPx) }.getOrNull() }
+                }
+
+                if (rendered == null) return@withLock PdfRenderOutcome.Failed
+                rendered.prepareToDraw()
                 renderCache.put(key, rendered)
                 withContext(Dispatchers.Main) { cacheVersion++ }
-                rendered
+                PdfRenderOutcome.Ready(rendered)
+            } catch (cancelled: CancellationException) {
+                throw cancelled
+            } catch (_: Throwable) {
+                PdfRenderOutcome.Failed
             }
         }
+    }
 
-    /** Renders the neighbouring pages ahead of time so a swipe reveals them instantly. */
+    /** Renders a page into the cache, returning null when skipped or failed. */
+    suspend fun renderPage(index: Int, targetWidthPx: Int, foregroundOnly: Boolean = false): Bitmap? =
+        when (val outcome = renderPageOutcome(index, targetWidthPx, foregroundOnly)) {
+            is PdfRenderOutcome.Ready -> outcome.bitmap
+            PdfRenderOutcome.Skipped, PdfRenderOutcome.Failed -> null
+        }
+
+    /** Renders neighbouring pages ahead of time so scrolling/swiping reveals them instantly. */
     suspend fun prefetchPages(indices: List<Int>, targetWidthPx: Int) {
         withContext(Dispatchers.IO) {
             for (index in indices) {
                 currentCoroutineContext().ensureActive()
                 if (index !in 0 until pageCount) continue
-                renderPage(index, targetWidthPx)
+                renderPageOutcome(index, targetWidthPx, foregroundOnly = false)
             }
         }
     }
 
     fun displayWidth(index: Int): Float = pageDisplayWidths.getOrElse(index) { 595f }
+
+    fun displayHeight(index: Int): Float {
+        val w = displayWidth(index)
+        val aspect = pageAspects.getOrElse(index) { 0.707f }.coerceAtLeast(0.1f)
+        return w / aspect
+    }
 
     fun addMark(page: Int, type: PdfMarkType, points: List<Offset>, color: Int) {
         if (points.isEmpty()) return
@@ -946,7 +1106,6 @@ class PdfViewModel(app: Application, private val file: File) : AndroidViewModel(
     }
 
     fun addImage(bytes: ByteArray, page: Int, onMessage: (String) -> Unit = {}) {
-        val loaded = session ?: return
         viewModelScope.launch {
             val result = withContext(Dispatchers.IO) {
                 runCatching {
@@ -958,13 +1117,15 @@ class PdfViewModel(app: Application, private val file: File) : AndroidViewModel(
                     val options = BitmapFactory.Options().apply { inSampleSize = sample }
                     val bitmap = BitmapFactory.decodeByteArray(bytes, 0, bytes.size, options)
                         ?: error("The image could not be decoded.")
-                    val (displayWidth, displayHeight) = loaded.displaySize(page)
+                    bitmap.prepareToDraw()
+                    val dw = displayWidth(page)
+                    val dh = displayHeight(page).coerceAtLeast(1f)
                     val aspect = bitmap.width.toFloat() / bitmap.height.toFloat()
                     var widthFraction = 0.56f
-                    var heightFraction = widthFraction * displayWidth / aspect / displayHeight
+                    var heightFraction = widthFraction * dw / aspect / dh
                     if (heightFraction > 0.52f) {
                         heightFraction = 0.52f
-                        widthFraction = heightFraction * displayHeight * aspect / displayWidth
+                        widthFraction = heightFraction * dh * aspect / dw
                     }
                     Triple(bitmap, widthFraction.coerceIn(0.08f, 0.9f), heightFraction.coerceIn(0.08f, 0.9f))
                 }
@@ -977,8 +1138,11 @@ class PdfViewModel(app: Application, private val file: File) : AndroidViewModel(
     }
 
     fun rotatePage(index: Int, onMessage: (String) -> Unit = {}) {
-        val loaded = session ?: return
         viewModelScope.launch {
+            val loaded = ensurePdfBoxSession(showBusyIfNeeded = true) ?: run {
+                onMessage("Could not prepare PDF editor.")
+                return@launch
+            }
             val result = withContext(Dispatchers.IO) { runCatching { loaded.rotatePage(index) } }
             result.onSuccess {
                 marks = marks.map { mark ->
@@ -995,9 +1159,13 @@ class PdfViewModel(app: Application, private val file: File) : AndroidViewModel(
     }
 
     fun deletePage(index: Int, onMessage: (String) -> Unit = {}) {
-        val loaded = session ?: return
-        if (loaded.pageCount <= 1) return
+        if (pageCount <= 1) return
         viewModelScope.launch {
+            val loaded = ensurePdfBoxSession(showBusyIfNeeded = true) ?: run {
+                onMessage("Could not prepare PDF editor.")
+                return@launch
+            }
+            if (loaded.pageCount <= 1) return@launch
             val result = withContext(Dispatchers.IO) { runCatching { loaded.deletePage(index) } }
             result.onSuccess {
                 marks = marks.filterNot { it.page == index }.map { if (it.page > index) it.copy(page = it.page - 1) else it }
@@ -1012,9 +1180,12 @@ class PdfViewModel(app: Application, private val file: File) : AndroidViewModel(
     }
 
     fun movePage(from: Int, to: Int, onMessage: (String) -> Unit = {}) {
-        val loaded = session ?: return
-        if (from == to || from !in 0 until loaded.pageCount || to !in 0 until loaded.pageCount) return
+        if (from == to || from !in 0 until pageCount || to !in 0 until pageCount) return
         viewModelScope.launch {
+            val loaded = ensurePdfBoxSession(showBusyIfNeeded = true) ?: run {
+                onMessage("Could not prepare PDF editor.")
+                return@launch
+            }
             val result = withContext(Dispatchers.IO) { runCatching { loaded.movePage(from, to) } }
             result.onSuccess {
                 fun moved(page: Int): Int = when {
@@ -1033,9 +1204,12 @@ class PdfViewModel(app: Application, private val file: File) : AndroidViewModel(
     }
 
     fun insertBlankAt(index: Int, onMessage: (String) -> Unit = {}) {
-        val loaded = session ?: return
-        val target = index.coerceIn(0, loaded.pageCount)
         viewModelScope.launch {
+            val loaded = ensurePdfBoxSession(showBusyIfNeeded = true) ?: run {
+                onMessage("Could not prepare PDF editor.")
+                return@launch
+            }
+            val target = index.coerceIn(0, loaded.pageCount)
             val result = withContext(Dispatchers.IO) { runCatching { loaded.insertBlank(target) } }
             result.onSuccess {
                 marks = marks.map { if (it.page >= target) it.copy(page = it.page + 1) else it }
@@ -1049,9 +1223,14 @@ class PdfViewModel(app: Application, private val file: File) : AndroidViewModel(
     }
 
     fun mergePdf(bytes: ByteArray, onMessage: (String) -> Unit = {}) {
-        val loaded = session ?: return
         viewModelScope.launch {
             busy = true
+            val loaded = ensurePdfBoxSession(showBusyIfNeeded = false)
+            if (loaded == null) {
+                busy = false
+                onMessage("Could not prepare PDF editor.")
+                return@launch
+            }
             val result = withContext(Dispatchers.IO) { runCatching { loaded.merge(bytes) } }
             busy = false
             result.onSuccess { added ->
@@ -1064,9 +1243,14 @@ class PdfViewModel(app: Application, private val file: File) : AndroidViewModel(
     }
 
     fun extractPage(index: Int, sourceName: String, onMessage: (String) -> Unit = {}) {
-        val loaded = session ?: return
         viewModelScope.launch {
             busy = true
+            val loaded = ensurePdfBoxSession(showBusyIfNeeded = false)
+            if (loaded == null) {
+                busy = false
+                onMessage("Could not prepare PDF editor.")
+                return@launch
+            }
             val result = withContext(Dispatchers.IO) {
                 runCatching {
                     val bytes = loaded.extractPage(index)
@@ -1083,8 +1267,8 @@ class PdfViewModel(app: Application, private val file: File) : AndroidViewModel(
     }
 
     fun loadForms() {
-        val loaded = session ?: return
         viewModelScope.launch {
+            val loaded = ensurePdfBoxSession(showBusyIfNeeded = false) ?: return@launch
             val result = withContext(Dispatchers.IO) { runCatching { loaded.formFields() } }
             result.onSuccess { forms = it }
                 .onFailure { forms = emptyList() }
@@ -1092,8 +1276,11 @@ class PdfViewModel(app: Application, private val file: File) : AndroidViewModel(
     }
 
     fun applyForms(values: Map<String, String>, onMessage: (String) -> Unit = {}) {
-        val loaded = session ?: return
         viewModelScope.launch {
+            val loaded = ensurePdfBoxSession(showBusyIfNeeded = true) ?: run {
+                onMessage("Could not prepare PDF form editor.")
+                return@launch
+            }
             val result = withContext(Dispatchers.IO) { runCatching { loaded.applyFormValues(values) } }
             result.onSuccess {
                 formDirty = true
@@ -1106,31 +1293,43 @@ class PdfViewModel(app: Application, private val file: File) : AndroidViewModel(
     }
 
     fun search(query: String) {
-        val loaded = session ?: return
-        searchQuery = query.trim()
-        if (searchQuery.length < 2) {
+        searchJob?.cancel()
+        val trimmed = query.trim()
+        searchQuery = trimmed
+        if (trimmed.length < 2) {
             searchResults = emptyList()
             searching = false
             return
         }
-        viewModelScope.launch {
+        searchJob = viewModelScope.launch {
             searching = true
-            val result = withContext(Dispatchers.Default) { runCatching { loaded.search(searchQuery) } }
+            val loaded = ensurePdfBoxSession(showBusyIfNeeded = false)
+            if (loaded == null) {
+                searching = false
+                searchResults = emptyList()
+                return@launch
+            }
+            val result = withContext(Dispatchers.Default) { runCatching { loaded.search(trimmed) } }
+            currentCoroutineContext().ensureActive()
             searching = false
             result.onSuccess { searchResults = it }.onFailure { searchResults = emptyList() }
         }
     }
 
-    suspend fun pageText(index: Int): String =
-        withContext(Dispatchers.IO) { runCatching { session?.pageText(index) }.getOrNull().orEmpty() }
+    suspend fun pageText(index: Int): String {
+        val loaded = ensurePdfBoxSession(showBusyIfNeeded = false) ?: return ""
+        return withContext(Dispatchers.IO) { runCatching { loaded.pageText(index) }.getOrNull().orEmpty() }
+    }
 
-    suspend fun structureReport(): String =
-        withContext(Dispatchers.IO) {
-            runCatching { session?.structureReport() }.getOrNull() ?: "The PDF is not loaded."
+    suspend fun structureReport(): String {
+        val loaded = ensurePdfBoxSession(showBusyIfNeeded = false) ?: return "The PDF could not be inspected."
+        return withContext(Dispatchers.IO) {
+            runCatching { loaded.structureReport() }.getOrNull() ?: "The PDF is not loaded."
         }
+    }
 
     suspend fun exportBytes(): ByteArray {
-        val loaded = session ?: error("The PDF is not loaded.")
+        val loaded = ensurePdfBoxSession(showBusyIfNeeded = true) ?: error("The PDF is not loaded.")
         val currentMarks = marks
         val currentStamps = stamps
         return withContext(Dispatchers.IO) { loaded.exportWithMarks(currentMarks, currentStamps) }
@@ -1138,22 +1337,44 @@ class PdfViewModel(app: Application, private val file: File) : AndroidViewModel(
 
     fun markSaved() {
         viewModelScope.launch {
-            val result = withContext(Dispatchers.IO) {
+            val scratch = scratchDirectory()
+            val nativeOk = withContext(Dispatchers.IO) {
                 runCatching {
-                    PdfSession(file, fontBytes)
+                    synchronized(nativeLock) {
+                        if (cleared) error("Viewer closed.")
+                        openNativeRendererLocked()
+                    }
                 }
             }
-            result.onSuccess { fresh ->
-                session?.close()
-                session = fresh
+            if (cleared) return@launch
+            session?.close()
+            session = null
+            marks = emptyList()
+            stamps = emptyList()
+            structuralDirty = false
+            formDirty = false
+            forms = emptyList()
+            recomputeDirty()
+            nativeOk.onSuccess { (count, aspects, widths) ->
                 clearRenderCache()
-                marks = emptyList()
-                stamps = emptyList()
-                structuralDirty = false
-                formDirty = false
-                forms = emptyList()
-                recomputeDirty()
-                refreshState(fresh)
+                renderEpoch++
+                pageCount = count
+                pageAspects = aspects.ifEmpty { List(count) { 0.707f } }
+                pageDisplayWidths = widths.ifEmpty { List(count) { 595f } }
+                revision++
+            }.onFailure {
+                val fresh = withContext(Dispatchers.IO) {
+                    runCatching {
+                        val app = getApplication<Application>()
+                        LucidApp.ensurePdfBoxInitialized(app)
+                        val font = fontBytes.ifEmpty { LucidApp.lucidFontBytes(app).also { fontBytes = it } }
+                        PdfSession(file, font, scratch)
+                    }
+                }
+                fresh.onSuccess {
+                    session = it
+                    refreshState(it)
+                }
             }
         }
     }
@@ -1161,12 +1382,17 @@ class PdfViewModel(app: Application, private val file: File) : AndroidViewModel(
     private companion object {
         fun computeRenderCacheBytes(): Int {
             val budget = Runtime.getRuntime().maxMemory() / 8L
-            return budget.coerceIn(16L * 1024L * 1024L, 48L * 1024L * 1024L).toInt()
+            return budget.coerceIn(16L * 1024L * 1024L, 64L * 1024L * 1024L).toInt()
         }
     }
 
     override fun onCleared() {
+        cleared = true
+        searchJob?.cancel()
         clearRenderCache()
+        synchronized(nativeLock) {
+            closeNativeRendererLocked()
+        }
         session?.close()
         session = null
         super.onCleared()

@@ -825,6 +825,7 @@ class SlidesViewModel(app: Application, private val file: File) : AndroidViewMod
         while (maxOf(bounds.outWidth, bounds.outHeight) / sample > maxDimPx) sample *= 2
         val options = BitmapFactory.Options().apply { inSampleSize = sample }
         val decoded = runCatching { BitmapFactory.decodeByteArray(bytes, 0, bytes.size, options) }.getOrNull() ?: return null
+        decoded.prepareToDraw()
         val image = decoded.asImageBitmap()
         imageCache.put(key, image)
         return image

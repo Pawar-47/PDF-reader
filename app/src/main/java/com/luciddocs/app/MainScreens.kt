@@ -8,6 +8,7 @@ import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.horizontalScroll
+import androidx.compose.foundation.isSystemInDarkTheme
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
@@ -127,17 +128,28 @@ fun MainScaffold(
     val scope = rememberCoroutineScope()
     val context = LocalContext.current
     val settings by repo.settings.collectAsStateWithLifecycle()
-    val message: (String) -> Unit = { text ->
-        scope.launch { snackbarHostState.showSnackbar(text) }
+    val systemDark = isSystemInDarkTheme()
+    val isDark = when (settings.theme) {
+        ThemeMode.SYSTEM -> systemDark
+        ThemeMode.LIGHT -> false
+        ThemeMode.DARK -> true
     }
-    val shareDoc: (DocEntry) -> Unit = { doc ->
-        scope.launch {
-            runCatching {
-                val intent = withContext(Dispatchers.IO) {
-                    repo.shareFileIntent(doc.name, doc.mime, repo.fileFor(doc))
-                }
-                context.startActivity(intent)
-            }.onFailure { message("Could not share: ${it.message ?: "unknown error"}") }
+    val onToggleTheme: () -> Unit = remember(isDark, repo) {
+        { repo.setTheme(if (isDark) ThemeMode.LIGHT else ThemeMode.DARK) }
+    }
+    val message: (String) -> Unit = remember(scope, snackbarHostState) {
+        { text -> scope.launch { snackbarHostState.showSnackbar(text) } }
+    }
+    val shareDoc: (DocEntry) -> Unit = remember(scope, context, repo, message) {
+        { doc ->
+            scope.launch {
+                runCatching {
+                    val intent = withContext(Dispatchers.IO) {
+                        repo.shareFileIntent(doc.name, doc.mime, repo.fileFor(doc))
+                    }
+                    context.startActivity(intent)
+                }.onFailure { message("Could not share: ${it.message ?: "unknown error"}") }
+            }
         }
     }
 
@@ -183,8 +195,8 @@ fun MainScaffold(
                         tab = selectedTab,
                         docs = docs,
                         repo = repo,
-                        darkTheme = settings.theme == ThemeMode.DARK,
-                        onToggleTheme = { repo.setTheme(if (settings.theme == ThemeMode.DARK) ThemeMode.LIGHT else ThemeMode.DARK) },
+                        darkTheme = isDark,
+                        onToggleTheme = onToggleTheme,
                         onOpenDoc = onOpenDoc,
                         onPickDocument = onPickDocument,
                         onImportUri = onImportUri,
@@ -239,8 +251,8 @@ fun MainScaffold(
                         tab = selectedTab,
                         docs = docs,
                         repo = repo,
-                        darkTheme = settings.theme == ThemeMode.DARK,
-                        onToggleTheme = { repo.setTheme(if (settings.theme == ThemeMode.DARK) ThemeMode.LIGHT else ThemeMode.DARK) },
+                        darkTheme = isDark,
+                        onToggleTheme = onToggleTheme,
                         onOpenDoc = onOpenDoc,
                         onPickDocument = onPickDocument,
                         onImportUri = onImportUri,

@@ -1,8 +1,5 @@
 package com.luciddocs.app
 
-import android.content.Intent
-import android.net.Uri
-import android.os.Build
 import android.os.Bundle
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
@@ -13,15 +10,12 @@ import androidx.compose.runtime.getValue
 import androidx.compose.ui.platform.LocalView
 import androidx.core.view.WindowCompat
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
-import kotlinx.coroutines.flow.MutableStateFlow
 
 class MainActivity : ComponentActivity() {
-    private val incomingUris = MutableStateFlow<Uri?>(null)
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         enableEdgeToEdge()
-        if (savedInstanceState == null) captureIncoming(intent)
         setContent {
             val repo = (application as LucidApp).library
             val settings by repo.settings.collectAsStateWithLifecycle()
@@ -38,29 +32,13 @@ class MainActivity : ComponentActivity() {
                 }
             }
             LucidTheme(darkTheme = dark) {
-                LucidRoot(repo = repo, incomingUris = incomingUris)
+                LucidRoot(repo = repo)
             }
         }
     }
 
-    override fun onNewIntent(intent: Intent) {
-        super.onNewIntent(intent)
-        setIntent(intent)
-        captureIncoming(intent)
-    }
-
-    private fun captureIncoming(intent: Intent?) {
-        if (intent == null) return
-        val uri: Uri? = when (intent.action) {
-            Intent.ACTION_VIEW -> intent.data
-            Intent.ACTION_SEND -> if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
-                intent.getParcelableExtra(Intent.EXTRA_STREAM, Uri::class.java)
-            } else {
-                @Suppress("DEPRECATION")
-                intent.getParcelableExtra(Intent.EXTRA_STREAM)
-            }
-            else -> null
-        }
-        if (uri != null) incomingUris.value = uri
+    override fun onStop() {
+        (application as LucidApp).library.flushProgress()
+        super.onStop()
     }
 }

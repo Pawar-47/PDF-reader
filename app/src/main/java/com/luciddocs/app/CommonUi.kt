@@ -50,6 +50,7 @@ import androidx.compose.material3.SnackbarHostState
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
+import androidx.compose.material3.minimumInteractiveComponentSize
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
@@ -393,7 +394,7 @@ private fun EmptyStateFrame(
             Button(
                 onClick = onAction,
                 shape = CircleShape,
-                modifier = Modifier.heightIn(min = 44.dp),
+                modifier = Modifier.heightIn(min = 48.dp),
             ) { Text(actionLabel, style = MaterialTheme.typography.labelLarge) }
         }
     }
@@ -482,7 +483,9 @@ fun LucidChoiceChip(
     val palette = LucidTheme.palette
     Surface(
         onClick = onClick,
-        modifier = modifier.height(40.dp),
+        modifier = modifier
+            .minimumInteractiveComponentSize()
+            .height(40.dp),
         shape = CircleShape,
         color = if (selected) palette.primary else palette.cardMuted,
         contentColor = if (selected) palette.onPrimary else palette.textSecondary,

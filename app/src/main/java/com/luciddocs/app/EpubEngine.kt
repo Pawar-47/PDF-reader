@@ -688,7 +688,7 @@ class EpubSession : Closeable {
 
     private fun percentDecode(value: String): String {
         if ('%' !in value) return value
-        val out = StringBuilder(value.length)
+        val out = java.io.ByteArrayOutputStream(value.length)
         var i = 0
         while (i < value.length) {
             val c = value[i]
@@ -696,15 +696,16 @@ class EpubSession : Closeable {
                 val hex = value.substring(i + 1, i + 3)
                 val code = hex.toIntOrNull(16)
                 if (code != null) {
-                    out.append(code.toChar())
+                    out.write(code)
                     i += 3
                     continue
                 }
             }
-            out.append(c)
+            val utf8 = c.toString().toByteArray(Charsets.UTF_8)
+            out.write(utf8)
             i++
         }
-        return out.toString()
+        return out.toString(Charsets.UTF_8.name())
     }
 
     private fun countOccurrences(text: String, term: String): Int {
@@ -837,7 +838,7 @@ class EpubViewModel(app: Application, private val file: File) : AndroidViewModel
     suspend fun loadImage(path: String): ImageBitmap? {
         imageCache.get(path)?.let { return it }
         val decoded = withContext(Dispatchers.IO) {
-            runCatching { session?.loadImage(path)?.asImageBitmap() }.getOrNull()
+            runCatching { session?.loadImage(path)?.also { it.prepareToDraw() }?.asImageBitmap() }.getOrNull()
         }
         if (decoded != null) imageCache.put(path, decoded)
         return decoded
