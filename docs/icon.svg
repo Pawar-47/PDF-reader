@@ -1,0 +1,60 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 512 512" role="img" aria-label="Lucid Docs app icon">
+  <defs>
+    <linearGradient id="rimGrad" x1="12%" y1="6%" x2="88%" y2="96%">
+      <stop offset="0%" stop-color="#e7d6b5" />
+      <stop offset="35%" stop-color="#b89b6a" />
+      <stop offset="70%" stop-color="#7c6644" />
+      <stop offset="100%" stop-color="#c9b186" />
+    </linearGradient>
+    <radialGradient id="surfaceGrad" cx="35%" cy="22%" r="85%">
+      <stop offset="0%" stop-color="#283138" />
+      <stop offset="55%" stop-color="#192026" />
+      <stop offset="100%" stop-color="#101519" />
+    </radialGradient>
+    <linearGradient id="pdfGrad" x1="0%" y1="0%" x2="100%" y2="100%">
+      <stop offset="0%" stop-color="#e03a3e" />
+      <stop offset="100%" stop-color="#a81d22" />
+    </linearGradient>
+    <linearGradient id="wordGrad" x1="0%" y1="0%" x2="100%" y2="100%">
+      <stop offset="0%" stop-color="#2874d8" />
+      <stop offset="100%" stop-color="#154996" />
+    </linearGradient>
+    <linearGradient id="pptxGrad" x1="0%" y1="0%" x2="100%" y2="100%">
+      <stop offset="0%" stop-color="#f28c1d" />
+      <stop offset="100%" stop-color="#b85908" />
+    </linearGradient>
+    <linearGradient id="penBody" x1="0%" y1="0%" x2="100%" y2="100%">
+      <stop offset="0%" stop-color="#565f66" />
+      <stop offset="50%" stop-color="#2e353b" />
+      <stop offset="100%" stop-color="#181c20" />
+    </linearGradient>
+    <linearGradient id="penGold" x1="0%" y1="0%" x2="100%" y2="0%">
+      <stop offset="0%" stop-color="#8b734b" />
+      <stop offset="45%" stop-color="#ead7b3" />
+      <stop offset="100%" stop-color="#7c633c" />
+    </linearGradient>
+  </defs>
+
+  <rect x="44" y="44" width="424" height="424" rx="108" fill="url(#rimGrad)" />
+  <rect x="54" y="54" width="404" height="404" rx="100" fill="url(#surfaceGrad)" />
+
+  <path d="M128 134 C128 122 137 114 149 114 L232 114 L274 156 L274 344 C274 356 265 365 253 365 L149 365 C137 365 128 356 128 344 Z" fill="url(#pdfGrad)" />
+  <path d="M232 114 L232 144 C232 151 237 156 244 156 L274 156 Z" fill="#851418" />
+  <rect x="128" y="216" width="146" height="54" fill="rgba(0,0,0,0.18)" />
+
+  <path d="M194 176 C194 164 203 156 215 156 L298 156 L340 198 L340 386 C340 398 331 407 319 407 L215 407 C203 407 194 398 194 386 Z" fill="url(#wordGrad)" />
+  <path d="M298 156 L298 186 C298 193 303 198 310 198 L340 198 Z" fill="#0f346c" />
+  <rect x="194" y="258" width="146" height="54" fill="rgba(0,0,0,0.18)" />
+
+  <path d="M258 218 C258 206 267 198 279 198 L362 198 L404 240 L404 428 C404 440 395 449 383 449 L279 449 C267 449 258 440 258 428 Z" fill="url(#pptxGrad)" />
+  <path d="M362 198 L362 228 C362 235 367 240 374 240 L404 240 Z" fill="#8b4204" />
+  <rect x="258" y="300" width="146" height="54" fill="rgba(0,0,0,0.18)" />
+
+  <g transform="translate(278 282) rotate(42)">
+    <rect x="-18" y="-155" width="36" height="92" rx="14" fill="url(#penGold)" />
+    <rect x="-18" y="-82" width="36" height="10" fill="#2c3238" />
+    <rect x="-18" y="-63" width="36" height="132" rx="8" fill="url(#penBody)" />
+    <polygon points="-18,69 18,69 0,118" fill="url(#penGold)" />
+    <polygon points="-5,104 5,104 0,118" fill="#1b1f23" />
+  </g>
+</svg>
