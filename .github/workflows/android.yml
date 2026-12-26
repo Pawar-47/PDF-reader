@@ -183,9 +183,7 @@ jobs:
             grep -E "FAILED|tests completed|There were failing tests" instrumented.log | head -40 || true
             grep -E "^e: " instrumented.log | head -40 || true
             mkdir -p docs/screenshots
-            for shot in 01-home-light 02-home-dark 03-recent-light 04-files-light 05-tools-light 06-settings-light 07-settings-dark; do
-              adb exec-out run-as com.luciddocs.app cat "files/screenshots/$shot.png" > "docs/screenshots/$shot.png" 2>/dev/null || true
-            done
+            for shot in 01-home-light 02-home-dark 03-recent-light 04-files-light 05-tools-light 06-settings-light 07-settings-dark; do adb exec-out run-as com.luciddocs.app cat "files/screenshots/$shot.png" > "docs/screenshots/$shot.png" 2>/dev/null || true; done
             ls -la docs/screenshots || true
             exit $status
 
