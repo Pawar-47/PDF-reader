@@ -177,15 +177,7 @@ jobs:
           profile: pixel_4
           disable-animations: true
           emulator-options: -no-window -gpu swiftshader_indirect -noaudio -no-boot-anim -camera-back none
-          script: |
-            status=0
-            gradle :app:connectedDebugAndroidTest --stacktrace > instrumented.log 2>&1 || status=$?
-            grep -E "FAILED|tests completed|There were failing tests" instrumented.log | head -40 || true
-            grep -E "^e: " instrumented.log | head -40 || true
-            mkdir -p docs/screenshots
-            adb pull /sdcard/Download/lucid-docs-screenshots/. docs/screenshots/ || true
-            ls -la docs/screenshots || true
-            exit $status
+          script: bash .github/scripts/run-instrumented.sh
 
       - name: Surface instrumented test failures
         if: failure()

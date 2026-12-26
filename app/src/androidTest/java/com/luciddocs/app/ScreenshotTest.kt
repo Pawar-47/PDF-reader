@@ -8,7 +8,6 @@ import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.onRoot
 import androidx.compose.ui.test.performClick
-import androidx.compose.ui.test.performScrollTo
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import org.junit.Assert.assertTrue
 import org.junit.Rule
@@ -94,56 +93,76 @@ class ScreenshotTest {
         val repo = (rule.activity.application as LucidApp).library
         repo.setTheme(ThemeMode.LIGHT)
         LucidApp.ensurePdfBoxInitialized(rule.activity)
-        val created = mutableListOf<String>()
-        try {
-            val word = repo.registerBytes("Sample Word.docx", DocumentKind.WORD, createBlankDocument(DocumentKind.WORD), open = true)
-            created += word.id
-            val slides = repo.registerBytes("Sample Slides.pptx", DocumentKind.POWERPOINT, createBlankDocument(DocumentKind.POWERPOINT), open = true)
-            created += slides.id
-            val sheets = repo.registerBytes("Sample Sheets.xlsx", DocumentKind.EXCEL, createBlankDocument(DocumentKind.EXCEL), open = true)
-            created += sheets.id
-            val pdf = repo.registerBytes("Sample PDF.pdf", DocumentKind.PDF, createBlankDocument(DocumentKind.PDF), open = true)
-            created += pdf.id
-            val epub = repo.registerBytes("Sample Book.epub", DocumentKind.EPUB, sampleEpub(), open = true)
-            created += epub.id
+        rule.waitForIdle()
+        captureEditor(
+            name = "Sample Word.docx",
+            kind = DocumentKind.WORD,
+            bytes = createBlankDocument(DocumentKind.WORD),
+            repo = repo,
+            marker = "Find",
+            loadingText = "Opening Word document…",
+            shotName = "08-word-light",
+        )
+        captureEditor(
+            name = "Sample Slides.pptx",
+            kind = DocumentKind.POWERPOINT,
+            bytes = createBlankDocument(DocumentKind.POWERPOINT),
+            repo = repo,
+            marker = "Insert",
+            loadingText = "Opening presentation…",
+            shotName = "09-slides-light",
+            extraWaitText = "Speaker Notes",
+        )
+        captureEditor(
+            name = "Sample Sheets.xlsx",
+            kind = DocumentKind.EXCEL,
+            bytes = createBlankDocument(DocumentKind.EXCEL),
+            repo = repo,
+            marker = "Format",
+            loadingText = "Opening spreadsheet…",
+            shotName = "10-sheets-light",
+            extraWaitText = "Sheet1",
+        )
+        captureEditor(
+            name = "Sample PDF.pdf",
+            kind = DocumentKind.PDF,
+            bytes = createBlankDocument(DocumentKind.PDF),
+            repo = repo,
+            marker = "Annotate",
+            loadingText = "Opening PDF…",
+            shotName = "11-pdf-light",
+            settleMs = 1000,
+        )
+        captureEditor(
+            name = "Sample Book.epub",
+            kind = DocumentKind.EPUB,
+            bytes = sampleEpub(),
+            repo = repo,
+            marker = "Contents",
+            loadingText = "Opening EPUB…",
+            shotName = "12-epub-light",
+            extraWaitText = "A New Journey",
+            settleMs = 400,
+        )
+    }
 
-            openEditorAndShoot(
-                name = "Sample Word.docx",
-                marker = "Find",
-                loadingText = "Opening Word document…",
-                shotName = "08-word-light",
-            )
-            openEditorAndShoot(
-                name = "Sample Slides.pptx",
-                marker = "Insert",
-                loadingText = "Opening presentation…",
-                shotName = "09-slides-light",
-                extraWaitText = "Speaker Notes",
-            )
-            openEditorAndShoot(
-                name = "Sample Sheets.xlsx",
-                marker = "Format",
-                loadingText = "Opening spreadsheet…",
-                shotName = "10-sheets-light",
-                extraWaitText = "Sheet1",
-            )
-            openEditorAndShoot(
-                name = "Sample PDF.pdf",
-                marker = "Annotate",
-                loadingText = "Opening PDF…",
-                shotName = "11-pdf-light",
-                settleMs = 1000,
-            )
-            openEditorAndShoot(
-                name = "Sample Book.epub",
-                marker = "Contents",
-                loadingText = "Opening EPUB…",
-                shotName = "12-epub-light",
-                extraWaitText = "A New Journey",
-                settleMs = 400,
-            )
+    private fun captureEditor(
+        name: String,
+        kind: DocumentKind,
+        bytes: ByteArray,
+        repo: LibraryStore,
+        marker: String,
+        loadingText: String,
+        shotName: String,
+        extraWaitText: String? = null,
+        settleMs: Long = 0L,
+    ) {
+        val entry = repo.registerBytes(name, kind, bytes, open = true)
+        try {
+            openEditorAndShoot(name, marker, loadingText, shotName, extraWaitText, settleMs)
         } finally {
-            created.forEach { repo.deleteDoc(it) }
+            repo.deleteDoc(entry.id)
+            rule.waitForIdle()
         }
     }
 
@@ -158,7 +177,7 @@ class ScreenshotTest {
         rule.waitUntil(10_000) {
             rule.onAllNodesWithText(name).fetchSemanticsNodes().isNotEmpty()
         }
-        rule.onNodeWithText(name).performScrollTo().performClick()
+        rule.onNodeWithText(name).performClick()
         rule.waitUntil(15_000) {
             rule.onAllNodesWithText(marker).fetchSemanticsNodes().isNotEmpty() &&
                 rule.onAllNodesWithText(loadingText).fetchSemanticsNodes().isEmpty()
