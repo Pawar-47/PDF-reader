@@ -459,7 +459,7 @@ private fun EpubReader(
                                 .fillMaxSize()
                                 .widthIn(max = LucidSpace.readerMaxWidth)
                                 .align(Alignment.TopCenter),
-                            contentPadding = PaddingValues(horizontal = 24.dp, vertical = 24.dp),
+                            contentPadding = PaddingValues(start = 24.dp, end = 24.dp, top = 24.dp, bottom = 124.dp),
                             verticalArrangement = Arrangement.spacedBy(14.dp),
                         ) {
                             itemsIndexed(

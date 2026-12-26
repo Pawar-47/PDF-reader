@@ -57,6 +57,19 @@ jobs:
           done
           grep -E "^e: " build.log | head -160 >> "$GITHUB_STEP_SUMMARY" || true
 
+      - name: Compile instrumented tests
+        run: |
+          gradle :app:compileDebugAndroidTestKotlin --stacktrace 2>&1 | tee androidtest-compile.log
+          exit "${PIPESTATUS[0]}"
+
+      - name: Surface instrumented compile errors
+        if: failure()
+        run: |
+          grep -E "^e: " androidtest-compile.log | head -80 | while IFS= read -r line; do
+            echo "::error title=AndroidTest compile error::${line#e: }"
+          done
+          tail -120 androidtest-compile.log >> "$GITHUB_STEP_SUMMARY" || true
+
       - name: Assemble release
         run: |
           gradle :app:assembleRelease --stacktrace 2>&1 | tee release.log
@@ -168,6 +181,7 @@ jobs:
             status=0
             gradle :app:connectedDebugAndroidTest --stacktrace > instrumented.log 2>&1 || status=$?
             grep -E "FAILED|tests completed|There were failing tests" instrumented.log | head -40 || true
+            grep -E "^e: " instrumented.log | head -40 || true
             mkdir -p docs/screenshots
             for shot in 01-home-light 02-home-dark 03-recent-light 04-files-light 05-tools-light 06-settings-light 07-settings-dark; do
               adb exec-out run-as com.luciddocs.app cat "files/screenshots/$shot.png" > "docs/screenshots/$shot.png" 2>/dev/null || true
