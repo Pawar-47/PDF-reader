@@ -4,10 +4,10 @@
     android:viewportWidth="168"
     android:viewportHeight="120">
     <path
-        android:fillColor="#F3EAD9"
+        android:fillColor="#DBEAFE"
         android:pathData="M34,22 H108 A12,12 0 0 1 120,34 V84 A12,12 0 0 1 108,96 H34 A12,12 0 0 1 22,84 V34 A12,12 0 0 1 34,22 Z" />
     <path
-        android:strokeColor="#D9CDB6"
+        android:strokeColor="#93C5FD"
         android:strokeWidth="4"
         android:strokeLineCap="round"
         android:pathData="M38,42 H96 M38,58 H82" />
@@ -15,12 +15,12 @@
         android:fillColor="#FFFFFF"
         android:pathData="M96,50 A16,16 0 1 1 64,50 A16,16 0 1 1 96,50 Z" />
     <path
-        android:strokeColor="#E3A94A"
+        android:strokeColor="#1D6BFF"
         android:strokeWidth="5"
         android:strokeLineCap="round"
         android:pathData="M90,60 A16,16 0 1 1 64,50 A16,16 0 1 1 90,60" />
     <path
-        android:strokeColor="#E3A94A"
+        android:strokeColor="#1D6BFF"
         android:strokeWidth="6"
         android:strokeLineCap="round"
         android:pathData="M103,73 L118,88" />

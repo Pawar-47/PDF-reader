@@ -6,6 +6,7 @@ import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
+import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.isSystemInDarkTheme
@@ -30,9 +31,16 @@ import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.selection.selectable
+import androidx.compose.foundation.selection.selectableGroup
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.outlined.Build
+import androidx.compose.material.icons.outlined.FolderOpen
+import androidx.compose.material.icons.outlined.History
+import androidx.compose.material.icons.outlined.Home
+import androidx.compose.material.icons.outlined.Settings
 import androidx.compose.material.icons.rounded.ArrowForward
 import androidx.compose.material.icons.rounded.Build
 import androidx.compose.material.icons.rounded.ChevronRight
@@ -46,18 +54,17 @@ import androidx.compose.material.icons.rounded.History
 import androidx.compose.material.icons.rounded.Home
 import androidx.compose.material.icons.rounded.LightMode
 import androidx.compose.material.icons.rounded.Lock
+import androidx.compose.material.icons.rounded.PictureAsPdf
 import androidx.compose.material.icons.rounded.Search
 import androidx.compose.material.icons.rounded.Settings
 import androidx.compose.material.icons.rounded.Share
+import androidx.compose.material3.Button
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.ModalBottomSheet
-import androidx.compose.material3.NavigationBar
-import androidx.compose.material3.NavigationBarItem
-import androidx.compose.material3.NavigationBarItemDefaults
 import androidx.compose.material3.NavigationRail
 import androidx.compose.material3.NavigationRailItem
 import androidx.compose.material3.NavigationRailItemDefaults
@@ -82,27 +89,37 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.lerp
 import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.platform.LocalContext
-import androidx.compose.ui.res.painterResource
+import androidx.compose.ui.platform.LocalHapticFeedback
+import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
-import java.util.Calendar
 
-private data class MainTab(val label: String, val icon: ImageVector)
+private data class MainTab(
+    val label: String,
+    val icon: ImageVector,
+    val iconOutlined: ImageVector,
+)
 
 private val MainTabs = listOf(
-    MainTab("Home", Icons.Rounded.Home),
-    MainTab("Recent", Icons.Rounded.History),
-    MainTab("Files", Icons.Rounded.FolderOpen),
-    MainTab("Tools", Icons.Rounded.Build),
-    MainTab("Settings", Icons.Rounded.Settings),
+    MainTab("Home", Icons.Rounded.Home, Icons.Outlined.Home),
+    MainTab("Recent", Icons.Rounded.History, Icons.Outlined.History),
+    MainTab("Files", Icons.Rounded.FolderOpen, Icons.Outlined.FolderOpen),
+    MainTab("Tools", Icons.Rounded.Build, Icons.Outlined.Build),
+    MainTab("Settings", Icons.Rounded.Settings, Icons.Outlined.Settings),
 )
 
 /** The five supported formats in the order shown on the Home quick-access row. */
@@ -152,37 +169,40 @@ fun MainScaffold(
             }
         }
     }
+    var exportDoc by remember { mutableStateOf<DocEntry?>(null) }
 
     BoxWithConstraints(
-        modifier = Modifier
-            .fillMaxSize()
-            .background(LucidTheme.palette.background),
+        modifier = Modifier.fillMaxSize(),
     ) {
         val palette = LucidTheme.palette
+        LucidBackdrop()
         val expanded = maxWidth >= 840.dp
         if (expanded) {
             Row(Modifier.fillMaxSize()) {
-                NavigationRail(
+                Surface(
                     modifier = Modifier
+                        .width(88.dp)
                         .fillMaxHeight()
                         .statusBarsPadding()
                         .navigationBarsPadding(),
-                    containerColor = palette.chrome,
+                    color = palette.chrome.copy(alpha = 0.88f),
                 ) {
-                    MainTabs.forEachIndexed { index, tab ->
-                        NavigationRailItem(
-                            selected = selectedTab == index,
-                            onClick = { selectedTab = index },
-                            icon = { Icon(tab.icon, contentDescription = null) },
-                            label = { Text(tab.label) },
-                            colors = NavigationRailItemDefaults.colors(
-                                selectedIconColor = palette.primary,
-                                selectedTextColor = palette.primary,
-                                indicatorColor = palette.primarySoft,
-                                unselectedIconColor = palette.textSecondary,
-                                unselectedTextColor = palette.textSecondary,
-                            ),
-                        )
+                    NavigationRail(containerColor = Color.Transparent) {
+                        MainTabs.forEachIndexed { index, tab ->
+                            NavigationRailItem(
+                                selected = selectedTab == index,
+                                onClick = { selectedTab = index },
+                                icon = { Icon(if (selectedTab == index) tab.icon else tab.iconOutlined, contentDescription = null) },
+                                label = { Text(tab.label, maxLines = 1) },
+                                colors = NavigationRailItemDefaults.colors(
+                                    selectedIconColor = palette.onPrimary,
+                                    selectedTextColor = palette.primary,
+                                    indicatorColor = palette.primary,
+                                    unselectedIconColor = palette.textSecondary,
+                                    unselectedTextColor = palette.textSecondary,
+                                ),
+                            )
+                        }
                     }
                 }
                 Box(
@@ -203,8 +223,10 @@ fun MainScaffold(
                         onCreateBlank = onCreateBlank,
                         onGoRecent = { selectedTab = 1 },
                         onGoFiles = { selectedTab = 2 },
+                        onOpenSettings = { selectedTab = 4 },
                         onMessage = message,
                         onShare = shareDoc,
+                        onExportPdf = { exportDoc = it },
                     )
                     SnackbarHost(
                         hostState = snackbarHostState,
@@ -217,30 +239,10 @@ fun MainScaffold(
         } else {
             Scaffold(
                 bottomBar = {
-                    NavigationBar(
-                        containerColor = palette.chrome,
-                        tonalElevation = 0.dp,
-                    ) {
-                        MainTabs.forEachIndexed { index, tab ->
-                            NavigationBarItem(
-                                selected = selectedTab == index,
-                                onClick = { selectedTab = index },
-                                icon = { Icon(tab.icon, contentDescription = null) },
-                                label = { Text(tab.label, maxLines = 1) },
-                                alwaysShowLabel = true,
-                                colors = NavigationBarItemDefaults.colors(
-                                    selectedIconColor = palette.onPrimarySoft,
-                                    selectedTextColor = palette.primary,
-                                    indicatorColor = palette.primarySoft,
-                                    unselectedIconColor = palette.textSecondary,
-                                    unselectedTextColor = palette.textSecondary,
-                                ),
-                            )
-                        }
-                    }
+                    FloatingGlassNavBar(selected = selectedTab, onSelect = { selectedTab = it })
                 },
                 snackbarHost = { SnackbarHost(snackbarHostState) },
-                containerColor = palette.background,
+                containerColor = Color.Transparent,
             ) { inner ->
                 Box(
                     modifier = Modifier
@@ -259,9 +261,132 @@ fun MainScaffold(
                         onCreateBlank = onCreateBlank,
                         onGoRecent = { selectedTab = 1 },
                         onGoFiles = { selectedTab = 2 },
+                        onOpenSettings = { selectedTab = 4 },
                         onMessage = message,
                         onShare = shareDoc,
+                        onExportPdf = { exportDoc = it },
                     )
+                }
+            }
+        }
+    }
+
+    exportDoc?.let { doc ->
+        PdfExportDialog(
+            visible = true,
+            suggestedName = doc.name,
+            repo = repo,
+            onDismiss = { exportDoc = null },
+            onMessage = message,
+            build = {
+                val appContext = context.applicationContext
+                LucidApp.ensurePdfBoxInitialized(appContext)
+                val font = LucidApp.lucidFontBytes(appContext)
+                val bytes = withContext(Dispatchers.IO) { repo.fileFor(doc).readBytes() }
+                DocumentPdfExporter.export(doc.kind, bytes, font)
+            },
+        )
+    }
+}
+
+@Composable
+private fun FloatingGlassNavBar(
+    selected: Int,
+    onSelect: (Int) -> Unit,
+) {
+    val palette = LucidTheme.palette
+    val haptics = LocalHapticFeedback.current
+    val capsule = RoundedCornerShape(26.dp)
+    Box(
+        modifier = Modifier
+            .fillMaxWidth()
+            .navigationBarsPadding()
+            .padding(horizontal = 10.dp, vertical = 8.dp),
+    ) {
+        Box(
+            modifier = Modifier
+                .fillMaxWidth()
+                .clip(capsule)
+                .background(Brush.verticalGradient(listOf(palette.navFillTop, palette.navFillBottom)))
+                .background(
+                    Brush.verticalGradient(
+                        0f to palette.glassSheen,
+                        0.45f to Color.Transparent,
+                        1f to Color.Transparent,
+                    ),
+                    capsule,
+                )
+                .border(
+                    1.dp,
+                    Brush.linearGradient(
+                        listOf(palette.navBorderStart, palette.glassBorderMid, palette.navBorderEnd),
+                    ),
+                    capsule,
+                )
+                .padding(horizontal = 4.dp, vertical = 5.dp),
+        ) {
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .selectableGroup(),
+                horizontalArrangement = Arrangement.SpaceEvenly,
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                MainTabs.forEachIndexed { index, tab ->
+                    val isSelected = selected == index
+                    val pill = RoundedCornerShape(21.dp)
+                    val itemModifier = Modifier
+                        .weight(1f)
+                        .clip(pill)
+                        .then(
+                            if (isSelected) {
+                                Modifier
+                                    .background(
+                                        Brush.verticalGradient(
+                                            listOf(
+                                                lerp(palette.primary, Color.White, 0.08f),
+                                                palette.primary,
+                                            ),
+                                        ),
+                                    )
+                                    .border(1.dp, Color.White.copy(alpha = 0.35f), pill)
+                            } else {
+                                Modifier
+                            },
+                        )
+                        .selectable(
+                            selected = isSelected,
+                            role = Role.Tab,
+                            onClick = {
+                                if (!isSelected) {
+                                    haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                                }
+                                onSelect(index)
+                            },
+                        )
+                        .padding(vertical = 7.dp)
+                    Column(
+                        modifier = itemModifier,
+                        horizontalAlignment = Alignment.CenterHorizontally,
+                    ) {
+                        Icon(
+                            imageVector = if (isSelected) tab.icon else tab.iconOutlined,
+                            contentDescription = null,
+                            tint = if (isSelected) Color.White else palette.textSecondary,
+                            modifier = Modifier.size(21.dp),
+                        )
+                        Spacer(Modifier.height(2.dp))
+                        Text(
+                            text = tab.label,
+                            style = MaterialTheme.typography.labelSmall.copy(
+                                fontSize = 11.sp,
+                                fontWeight = if (isSelected) FontWeight.SemiBold else FontWeight.Medium,
+                            ),
+                            color = if (isSelected) Color.White else palette.textSecondary,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis,
+                        )
+                    }
                 }
             }
         }
@@ -281,19 +406,26 @@ private fun MainTabContent(
     onCreateBlank: (DocumentKind) -> Unit,
     onGoRecent: () -> Unit,
     onGoFiles: () -> Unit,
+    onOpenSettings: () -> Unit,
     onMessage: (String) -> Unit,
     onShare: (DocEntry) -> Unit,
+    onExportPdf: (DocEntry) -> Unit,
 ) {
     when (tab) {
         0 -> HomeScreen(
             docs = docs,
+            repo = repo,
             darkTheme = darkTheme,
             onToggleTheme = onToggleTheme,
             onOpenDoc = onOpenDoc,
             onPickDocument = onPickDocument,
             onGoRecent = onGoRecent,
             onGoFiles = onGoFiles,
+            onOpenSettings = onOpenSettings,
             onToggleFavourite = { doc -> repo.toggleFavourite(doc.id) },
+            onShare = onShare,
+            onExportPdf = onExportPdf,
+            onMessage = onMessage,
         )
         1 -> RecentScreen(
             docs = docs,
@@ -301,6 +433,7 @@ private fun MainTabContent(
             onOpenDoc = onOpenDoc,
             onPickDocument = onPickDocument,
             onShare = onShare,
+            onExportPdf = onExportPdf,
             onMessage = onMessage,
         )
         2 -> FilesScreen(
@@ -323,232 +456,312 @@ private fun MainTabContent(
 @Composable
 private fun HomeScreen(
     docs: List<DocEntry>,
+    repo: LibraryStore,
     darkTheme: Boolean,
     onToggleTheme: () -> Unit,
     onOpenDoc: (DocEntry) -> Unit,
     onPickDocument: (DocumentKind?) -> Unit,
     onGoRecent: () -> Unit,
     onGoFiles: () -> Unit,
+    onOpenSettings: () -> Unit,
     onToggleFavourite: (DocEntry) -> Unit,
+    onShare: (DocEntry) -> Unit,
+    onExportPdf: (DocEntry) -> Unit,
+    onMessage: (String) -> Unit,
 ) {
     val palette = LucidTheme.palette
+    var query by rememberSaveable { mutableStateOf("") }
+    var menuDoc by remember { mutableStateOf<DocEntry?>(null) }
     val recents = remember(docs) {
-        docs.filter { it.lastOpened > 0L }.sortedByDescending { it.lastOpened }.take(5)
+        docs.filter { it.lastOpened > 0L }.sortedByDescending { it.lastOpened }
     }
     val favourites = remember(docs) { docs.filter { it.favourite }.sortedByDescending { it.lastOpened } }
-    val greeting = remember {
-        when (Calendar.getInstance().get(Calendar.HOUR_OF_DAY)) {
-            in 5..11 -> "Good morning"
-            in 12..16 -> "Good afternoon"
-            in 17..21 -> "Good evening"
-            else -> "Welcome back"
+    val searchResults = remember(docs, query) {
+        if (query.isBlank()) {
+            emptyList()
+        } else {
+            docs.filter { it.name.contains(query.trim(), ignoreCase = true) }
+                .sortedByDescending { it.lastOpened }
         }
     }
 
-    LazyColumn(
-        modifier = Modifier.fillMaxSize(),
-        contentPadding = PaddingValues(start = LucidSpace.page, end = LucidSpace.page, top = LucidSpace.md, bottom = LucidSpace.huge),
-        verticalArrangement = Arrangement.spacedBy(LucidSpace.lg),
-    ) {
-        item(key = "topbar") {
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                verticalAlignment = Alignment.CenterVertically,
-            ) {
-                Image(
-                    painter = painterResource(R.drawable.ic_app_mark),
-                    contentDescription = "Lucid Docs",
-                    modifier = Modifier.size(40.dp),
-                )
-                Spacer(Modifier.width(LucidSpace.sm))
-                Column(Modifier.weight(1f)) {
-                    Text("Lucid Docs", style = MaterialTheme.typography.titleLarge, color = palette.text, maxLines = 1)
-                    Text("Read · Edit · Offline", style = MaterialTheme.typography.labelSmall, color = palette.textSecondary, maxLines = 1)
-                }
-                Surface(shape = CircleShape, color = palette.primarySoft) {
+    Box(Modifier.fillMaxSize()) {
+        LazyColumn(
+            modifier = Modifier.fillMaxSize(),
+            contentPadding = PaddingValues(
+                start = LucidSpace.page,
+                end = LucidSpace.page,
+                top = LucidSpace.md,
+                bottom = 96.dp,
+            ),
+            verticalArrangement = Arrangement.spacedBy(LucidSpace.lg),
+        ) {
+            item(key = "topbar") {
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
                     Text(
-                        "Offline",
-                        style = MaterialTheme.typography.labelSmall,
-                        color = palette.onPrimarySoft,
-                        modifier = Modifier.padding(horizontal = LucidSpace.md, vertical = 6.dp),
+                        text = "Lucid Docs",
+                        style = MaterialTheme.typography.headlineMedium,
+                        color = palette.text,
+                        modifier = Modifier
+                            .weight(1f)
+                            .semantics { heading() },
                     )
-                }
-                Spacer(Modifier.width(LucidSpace.xs))
-                IconButton(onClick = onToggleTheme) {
-                    Icon(
-                        imageVector = if (darkTheme) Icons.Rounded.LightMode else Icons.Rounded.DarkMode,
-                        contentDescription = if (darkTheme) "Switch to light theme" else "Switch to dark theme",
-                        tint = palette.text,
-                    )
+                    IconButton(onClick = onToggleTheme) {
+                        Icon(
+                            imageVector = if (darkTheme) Icons.Rounded.LightMode else Icons.Rounded.DarkMode,
+                            contentDescription = if (darkTheme) "Switch to light theme" else "Switch to dark theme",
+                            tint = palette.text,
+                        )
+                    }
+                    IconButton(onClick = onOpenSettings) {
+                        Icon(
+                            imageVector = Icons.Rounded.Settings,
+                            contentDescription = "Open settings",
+                            tint = palette.text,
+                        )
+                    }
                 }
             }
-        }
-        item(key = "greeting") {
-            Column {
-                Text(greeting, style = MaterialTheme.typography.headlineLarge, color = palette.text)
-                Spacer(Modifier.height(LucidSpace.xxs))
-                Text(
-                    "Manage your documents with ease.",
-                    style = MaterialTheme.typography.bodyMedium,
-                    color = palette.textSecondary,
+            item(key = "search") {
+                LucidSearchField(
+                    value = query,
+                    onValueChange = { query = it },
+                    placeholder = "Search your documents...",
+                    trailing = {
+                        if (query.isNotEmpty()) {
+                            IconButton(onClick = { query = "" }) {
+                                Icon(
+                                    Icons.Rounded.Close,
+                                    contentDescription = "Clear search",
+                                    tint = palette.textSecondary,
+                                )
+                            }
+                        }
+                    },
                 )
             }
-        }
-        item(key = "open") {
-            HeroOpenCard(onClick = { onPickDocument(null) })
-        }
-        item(key = "quick-title") {
-            SectionHeader("Quick Access", actionLabel = "See all", onAction = onGoFiles)
-        }
-        item(key = "quick") {
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.spacedBy(LucidSpace.sm),
-            ) {
-                QuickAccessKinds.forEach { kind ->
-                    QuickAccessTile(
-                        kind = kind,
-                        onClick = { onPickDocument(kind) },
-                        modifier = Modifier.weight(1f),
+            item(key = "hero") {
+                MountainLakeHero(onClick = { onPickDocument(null) })
+            }
+            if (query.isNotBlank()) {
+                item(key = "search-title") {
+                    SectionHeader(
+                        title = "Search Results",
+                        actionLabel = if (searchResults.isNotEmpty()) "Clear" else null,
+                        onAction = if (searchResults.isNotEmpty()) ({ query = "" }) else null,
                     )
                 }
-            }
-        }
-        if (favourites.isNotEmpty()) {
-            item(key = "favourites-title") {
-                SectionHeader("Favourites", actionLabel = "See all", onAction = onGoRecent)
-            }
-            item(key = "favourites") {
-                LazyRow(horizontalArrangement = Arrangement.spacedBy(LucidSpace.md)) {
-                    items(favourites, key = { "fav-${it.id}" }) { doc ->
+                if (searchResults.isEmpty()) {
+                    item(key = "search-empty") {
+                        LucidCard(modifier = Modifier.fillMaxWidth()) {
+                            Column(
+                                modifier = Modifier.padding(LucidSpace.xl),
+                                horizontalAlignment = Alignment.CenterHorizontally,
+                            ) {
+                                Text("No matches", style = MaterialTheme.typography.titleMedium, color = palette.text)
+                                Spacer(Modifier.height(LucidSpace.xs))
+                                Text(
+                                    "Try another name or clear the search.",
+                                    style = MaterialTheme.typography.bodyMedium,
+                                    color = palette.textSecondary,
+                                    textAlign = TextAlign.Center,
+                                )
+                            }
+                        }
+                    }
+                } else {
+                    items(searchResults, key = { it.id }) { doc ->
                         DocumentCard(
                             doc = doc,
                             onClick = { onOpenDoc(doc) },
                             onFavourite = { onToggleFavourite(doc) },
-                            modifier = Modifier.width(286.dp),
+                            onMore = { menuDoc = doc },
                         )
                     }
                 }
-            }
-        }
-        item(key = "recent-title") {
-            SectionHeader(
-                title = "Recent Documents",
-                actionLabel = if (recents.isNotEmpty()) "See all" else null,
-                onAction = if (recents.isNotEmpty()) onGoRecent else null,
-            )
-        }
-        if (recents.isEmpty()) {
-            item(key = "recent-empty") {
-                LucidCard(modifier = Modifier.fillMaxWidth()) {
-                    Column(Modifier.padding(LucidSpace.lg)) {
-                        Text("No documents yet", style = MaterialTheme.typography.titleMedium, color = palette.text)
-                        Spacer(Modifier.height(LucidSpace.xs))
-                        Text(
-                            "Open a PDF, EPUB, Word, PowerPoint or Excel file to begin. Files stay on this device.",
-                            style = MaterialTheme.typography.bodyMedium,
-                            color = palette.textSecondary,
+            } else {
+                item(key = "recent-title") {
+                    SectionHeader(
+                        title = "Recent Files",
+                        actionLabel = if (recents.isNotEmpty()) "See All \u203A" else null,
+                        onAction = if (recents.isNotEmpty()) onGoRecent else null,
+                    )
+                }
+                if (recents.isEmpty()) {
+                    item(key = "recent-empty") {
+                        LucidCard(modifier = Modifier.fillMaxWidth()) {
+                            Column(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .padding(LucidSpace.xl),
+                                horizontalAlignment = Alignment.CenterHorizontally,
+                            ) {
+                                Box(
+                                    modifier = Modifier
+                                        .size(64.dp)
+                                        .clip(RoundedCornerShape(20.dp))
+                                        .background(palette.primarySoft),
+                                    contentAlignment = Alignment.Center,
+                                ) {
+                                    Icon(
+                                        Icons.Rounded.History,
+                                        contentDescription = null,
+                                        tint = palette.primary,
+                                        modifier = Modifier.size(28.dp),
+                                    )
+                                }
+                                Spacer(Modifier.height(LucidSpace.md))
+                                Text(
+                                    "No documents yet",
+                                    style = MaterialTheme.typography.titleLarge,
+                                    color = palette.text,
+                                )
+                                Spacer(Modifier.height(LucidSpace.xs))
+                                Text(
+                                    "Open a PDF, EPUB, Word, PowerPoint or Excel file to begin. Files stay on this device.",
+                                    style = MaterialTheme.typography.bodyMedium,
+                                    color = palette.textSecondary,
+                                    textAlign = TextAlign.Center,
+                                )
+                                Spacer(Modifier.height(LucidSpace.lg))
+                                Button(onClick = { onPickDocument(null) }, shape = CircleShape) {
+                                    Text("Open a document")
+                                }
+                            }
+                        }
+                    }
+                } else {
+                    items(recents.take(5), key = { it.id }) { doc ->
+                        DocumentCard(
+                            doc = doc,
+                            onClick = { onOpenDoc(doc) },
+                            onFavourite = { onToggleFavourite(doc) },
+                            onMore = { menuDoc = doc },
                         )
-                        Spacer(Modifier.height(LucidSpace.sm))
-                        TextButton(onClick = { onPickDocument(null) }) {
-                            Text("Open a document", color = palette.primary)
+                    }
+                }
+                item(key = "quick-title") {
+                    SectionHeader("Quick Access")
+                }
+                item(key = "quick") {
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.spacedBy(LucidSpace.sm),
+                    ) {
+                        QuickAccessKinds.forEach { kind ->
+                            QuickAccessTile(
+                                kind = kind,
+                                onClick = { onPickDocument(kind) },
+                                modifier = Modifier.weight(1f),
+                            )
+                        }
+                    }
+                }
+                if (favourites.isNotEmpty()) {
+                    item(key = "favourites-title") {
+                        SectionHeader("Favourites", actionLabel = "See All \u203A", onAction = onGoRecent)
+                    }
+                    item(key = "favourites") {
+                        LazyRow(horizontalArrangement = Arrangement.spacedBy(LucidSpace.md)) {
+                            items(favourites, key = { "fav-${it.id}" }) { doc ->
+                                DocumentCard(
+                                    doc = doc,
+                                    onClick = { onOpenDoc(doc) },
+                                    onFavourite = { onToggleFavourite(doc) },
+                                    modifier = Modifier.width(286.dp),
+                                )
+                            }
+                        }
+                    }
+                }
+                item(key = "browse") {
+                    LucidCard(
+                        onClick = onGoFiles,
+                        modifier = Modifier.fillMaxWidth(),
+                    ) {
+                        Row(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .heightIn(min = LucidSpace.rowHeight)
+                                .padding(horizontal = LucidSpace.md),
+                            verticalAlignment = Alignment.CenterVertically,
+                        ) {
+                            Box(
+                                modifier = Modifier
+                                    .size(42.dp)
+                                    .clip(RoundedCornerShape(14.dp))
+                                    .background(palette.primarySoft),
+                                contentAlignment = Alignment.Center,
+                            ) {
+                                Icon(
+                                    imageVector = Icons.Rounded.FolderOpen,
+                                    contentDescription = null,
+                                    tint = palette.primary,
+                                    modifier = Modifier.size(22.dp),
+                                )
+                            }
+                            Spacer(Modifier.width(LucidSpace.md))
+                            Column(Modifier.weight(1f)) {
+                                Text(
+                                    "Browse files",
+                                    style = MaterialTheme.typography.titleMedium,
+                                    color = palette.text,
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis,
+                                )
+                                Text(
+                                    "Folders on this device",
+                                    style = MaterialTheme.typography.bodySmall,
+                                    color = palette.textSecondary,
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis,
+                                )
+                            }
+                            Icon(
+                                Icons.Rounded.ChevronRight,
+                                contentDescription = null,
+                                tint = palette.textTertiary,
+                            )
                         }
                     }
                 }
             }
-        } else {
-            items(recents, key = { it.id }) { doc ->
-                DocumentCard(
-                    doc = doc,
-                    onClick = { onOpenDoc(doc) },
-                    onFavourite = { onToggleFavourite(doc) },
-                    onMore = onGoRecent,
-                )
-            }
         }
-        item(key = "browse") {
-            LucidCard(
-                onClick = onGoFiles,
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .height(LucidSpace.rowHeight),
-            ) {
-                Row(
-                    modifier = Modifier
-                        .fillMaxSize()
-                        .padding(horizontal = LucidSpace.md),
-                    verticalAlignment = Alignment.CenterVertically,
-                ) {
-                    Image(
-                        painter = painterResource(R.drawable.ic_folder_gold),
-                        contentDescription = null,
-                        modifier = Modifier.size(38.dp),
-                    )
-                    Spacer(Modifier.width(LucidSpace.md))
-                    Column(Modifier.weight(1f)) {
-                        Text("Browse files", style = MaterialTheme.typography.titleMedium, color = palette.text, maxLines = 1)
-                        Text("Folders on this device", style = MaterialTheme.typography.bodySmall, color = palette.textSecondary, maxLines = 1)
-                    }
-                    Icon(Icons.Rounded.ChevronRight, contentDescription = null, tint = palette.textTertiary)
-                }
-            }
-        }
-    }
-}
-
-@Composable
-private fun HeroOpenCard(onClick: () -> Unit) {
-    val palette = LucidTheme.palette
-    Surface(
-        onClick = onClick,
-        modifier = Modifier
-            .fillMaxWidth()
-            .height(LucidSpace.heroHeight),
-        shape = MaterialTheme.shapes.large,
-        color = Color.Transparent,
-        shadowElevation = 4.dp,
-    ) {
-        Row(
+        LucidFab(
+            onClick = { onPickDocument(null) },
+            contentDescription = "Open a document",
             modifier = Modifier
-                .fillMaxSize()
-                .background(Brush.linearGradient(listOf(palette.gradientStart, palette.gradientEnd)))
-                .padding(horizontal = LucidSpace.lg),
-            verticalAlignment = Alignment.CenterVertically,
-        ) {
-            Box(
-                modifier = Modifier
-                    .size(54.dp)
-                    .clip(RoundedCornerShape(16.dp))
-                    .background(Color.White.copy(alpha = 0.22f)),
-                contentAlignment = Alignment.Center,
-            ) {
-                Image(
-                    painter = painterResource(R.drawable.ic_folder_gold),
-                    contentDescription = null,
-                    modifier = Modifier.size(40.dp),
-                )
-            }
-            Spacer(Modifier.width(LucidSpace.md))
-            Column(Modifier.weight(1f)) {
-                Text("Open Document", style = MaterialTheme.typography.titleLarge, color = palette.onGradient, maxLines = 1)
-                Spacer(Modifier.height(LucidSpace.xxs))
-                Text(
-                    "Tap to browse files",
-                    style = MaterialTheme.typography.bodySmall,
-                    color = palette.onGradient.copy(alpha = 0.86f),
-                    maxLines = 1,
-                )
-            }
-            Box(
-                modifier = Modifier
-                    .size(40.dp)
-                    .clip(CircleShape)
-                    .background(palette.onGradient.copy(alpha = 0.22f)),
-                contentAlignment = Alignment.Center,
-            ) {
-                Icon(Icons.Rounded.ArrowForward, contentDescription = "Open document picker", tint = palette.onGradient, modifier = Modifier.size(20.dp))
-            }
-        }
+                .align(Alignment.BottomEnd)
+                .padding(end = LucidSpace.page, bottom = LucidSpace.lg),
+        )
+    }
+
+    menuDoc?.let { doc ->
+        DocumentMenuHost(
+            doc = doc,
+            repo = repo,
+            onDismiss = { menuDoc = null },
+            onOpen = {
+                menuDoc = null
+                onOpenDoc(doc)
+            },
+            onShare = {
+                menuDoc = null
+                onShare(doc)
+            },
+            onExportPdf = if (doc.kind != DocumentKind.PDF) {
+                {
+                    menuDoc = null
+                    onExportPdf(doc)
+                }
+            } else {
+                null
+            },
+            onMessage = onMessage,
+        )
     }
 }
 
@@ -562,16 +775,21 @@ private fun QuickAccessTile(
     Column(
         modifier = modifier
             .clip(MaterialTheme.shapes.medium)
-            .clickable(enabled = true) { onClick() }
-            .semantics { contentDescription = "Open a ${kind.title} file" },
+            .clickable(onClick = onClick)
+            .semantics { contentDescription = "Open a ${kind.title} file" }
+            .padding(vertical = LucidSpace.xs),
         horizontalAlignment = Alignment.CenterHorizontally,
     ) {
-        LucidCard(modifier = Modifier.size(58.dp), shape = MaterialTheme.shapes.medium) {
-            Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
-                DocumentThumb(kind, size = 44.dp)
-            }
+        Box(
+            modifier = Modifier
+                .size(54.dp)
+                .clip(RoundedCornerShape(17.dp))
+                .background(kindColor(kind).copy(alpha = 0.12f)),
+            contentAlignment = Alignment.Center,
+        ) {
+            DocumentThumb(kind, size = 38.dp)
         }
-        Spacer(Modifier.height(LucidSpace.xs))
+        Spacer(Modifier.height(6.dp))
         Text(
             kind.shortTitle,
             style = MaterialTheme.typography.labelMedium,
@@ -584,12 +802,112 @@ private fun QuickAccessTile(
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
+private fun DocumentMenuHost(
+    doc: DocEntry,
+    repo: LibraryStore,
+    onDismiss: () -> Unit,
+    onOpen: () -> Unit,
+    onShare: () -> Unit,
+    onExportPdf: (() -> Unit)?,
+    onMessage: (String) -> Unit,
+) {
+    val palette = LucidTheme.palette
+    var rename by remember { mutableStateOf(false) }
+    var delete by remember { mutableStateOf(false) }
+    if (!rename && !delete) {
+        ModalBottomSheet(
+            onDismissRequest = onDismiss,
+            sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true),
+            containerColor = palette.card,
+        ) {
+            Column(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(horizontal = LucidSpace.page)
+                    .padding(bottom = LucidSpace.xxl),
+            ) {
+                SheetDocumentHeader(doc)
+                Spacer(Modifier.height(LucidSpace.xs))
+                SheetSectionLabel("Actions")
+                SheetActionRow(Icons.Rounded.ArrowForward, "Open", onOpen)
+                SheetActionRow(
+                    Icons.Rounded.Favorite,
+                    if (doc.favourite) "Remove from favourites" else "Add to favourites",
+                    onClick = {
+                        repo.toggleFavourite(doc.id)
+                        onDismiss()
+                    },
+                )
+                if (onExportPdf != null) {
+                    SheetActionRow(
+                        icon = Icons.Rounded.PictureAsPdf,
+                        label = "Export as PDF",
+                        onClick = onExportPdf,
+                        supporting = "Create a searchable PDF copy to save or share",
+                    )
+                }
+                SheetActionRow(Icons.Rounded.Share, "Share", onShare)
+                SheetActionRow(Icons.Rounded.Edit, "Rename", onClick = { rename = true })
+                SheetActionRow(
+                    icon = Icons.Rounded.Delete,
+                    label = "Delete working copy",
+                    onClick = { delete = true },
+                    destructive = true,
+                    supporting = "The original file in its folder stays untouched",
+                )
+                Spacer(Modifier.height(LucidSpace.md))
+                SheetCancelButton(onClick = onDismiss)
+            }
+        }
+    }
+    if (rename) {
+        TextPromptDialog(
+            title = "Rename document",
+            label = "Document name",
+            initial = doc.name,
+            confirmLabel = "Rename",
+            supportingText = "The file format and extension stay the same.",
+            onConfirm = { name ->
+                repo.rename(doc.id, name)
+                rename = false
+                onMessage("Renamed to ${repo.doc(doc.id)?.name ?: name}.")
+                onDismiss()
+            },
+            onDismiss = {
+                rename = false
+                onDismiss()
+            },
+        )
+    }
+    if (delete) {
+        ConfirmDialog(
+            title = "Delete working copy?",
+            text = "\u201C${doc.name}\u201D will be removed from Lucid Docs. The original file you opened stays untouched.",
+            confirmLabel = "Delete",
+            destructive = true,
+            onConfirm = {
+                repo.deleteDoc(doc.id)
+                delete = false
+                onMessage("Removed from Lucid Docs.")
+                onDismiss()
+            },
+            onDismiss = {
+                delete = false
+                onDismiss()
+            },
+        )
+    }
+}
+
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
 private fun RecentScreen(
     docs: List<DocEntry>,
     repo: LibraryStore,
     onOpenDoc: (DocEntry) -> Unit,
     onPickDocument: (DocumentKind?) -> Unit,
     onShare: (DocEntry) -> Unit,
+    onExportPdf: (DocEntry) -> Unit,
     onMessage: (String) -> Unit,
 ) {
     val palette = LucidTheme.palette
@@ -597,8 +915,6 @@ private fun RecentScreen(
     var sortName by rememberSaveable { mutableStateOf(SortMode.RECENT.name) }
     val sort = runCatching { SortMode.valueOf(sortName) }.getOrDefault(SortMode.RECENT)
     var menuDoc by remember { mutableStateOf<DocEntry?>(null) }
-    var renameDoc by remember { mutableStateOf<DocEntry?>(null) }
-    var deleteDoc by remember { mutableStateOf<DocEntry?>(null) }
 
     val visible = remember(docs, query, sort) {
         docs.filter { query.isBlank() || it.name.contains(query.trim(), ignoreCase = true) }
@@ -613,7 +929,12 @@ private fun RecentScreen(
 
     LazyColumn(
         modifier = Modifier.fillMaxSize(),
-        contentPadding = PaddingValues(start = LucidSpace.page, end = LucidSpace.page, top = LucidSpace.md, bottom = LucidSpace.huge),
+        contentPadding = PaddingValues(
+            start = LucidSpace.page,
+            end = LucidSpace.page,
+            top = LucidSpace.md,
+            bottom = LucidSpace.huge,
+        ),
         verticalArrangement = Arrangement.spacedBy(LucidSpace.md),
     ) {
         item(key = "header") {
@@ -680,105 +1001,28 @@ private fun RecentScreen(
     }
 
     menuDoc?.let { doc ->
-        val sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
-        ModalBottomSheet(
-            onDismissRequest = { menuDoc = null },
-            sheetState = sheetState,
-            containerColor = palette.card,
-        ) {
-            Column(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .padding(horizontal = LucidSpace.page)
-                    .padding(bottom = LucidSpace.xxl),
-            ) {
-                Row(verticalAlignment = Alignment.CenterVertically) {
-                    DocumentThumb(doc.kind, size = LucidSpace.badge)
-                    Spacer(Modifier.width(LucidSpace.md))
-                    Column(Modifier.weight(1f)) {
-                        Text(doc.name, style = MaterialTheme.typography.titleMedium, color = palette.text, maxLines = 2, overflow = TextOverflow.Ellipsis)
-                        Text("${doc.kind.title} · ${formatBytes(doc.size)}", style = MaterialTheme.typography.bodySmall, color = palette.textSecondary)
-                    }
+        DocumentMenuHost(
+            doc = doc,
+            repo = repo,
+            onDismiss = { menuDoc = null },
+            onOpen = {
+                menuDoc = null
+                onOpenDoc(doc)
+            },
+            onShare = {
+                menuDoc = null
+                onShare(doc)
+            },
+            onExportPdf = if (doc.kind != DocumentKind.PDF) {
+                {
+                    menuDoc = null
+                    onExportPdf(doc)
                 }
-                Spacer(Modifier.height(LucidSpace.md))
-                SheetAction(Icons.Rounded.ArrowForward, "Open") { menuDoc = null; onOpenDoc(doc) }
-                SheetAction(
-                    Icons.Rounded.Favorite,
-                    if (doc.favourite) "Remove from favourites" else "Add to favourites",
-                ) { repo.toggleFavourite(doc.id); menuDoc = null }
-                SheetAction(Icons.Rounded.Edit, "Rename") { menuDoc = null; renameDoc = doc }
-                SheetAction(Icons.Rounded.Share, "Share") { menuDoc = null; onShare(doc) }
-                SheetAction(Icons.Rounded.Delete, "Delete working copy", destructive = true) { menuDoc = null; deleteDoc = doc }
-            }
-        }
-    }
-
-    renameDoc?.let { doc ->
-        TextPromptDialog(
-            title = "Rename document",
-            label = "Document name",
-            initial = doc.name,
-            confirmLabel = "Rename",
-            supportingText = "The file format and extension stay the same.",
-            onConfirm = { name ->
-                repo.rename(doc.id, name)
-                renameDoc = null
-                onMessage("Renamed to ${repo.doc(doc.id)?.name ?: name}.")
+            } else {
+                null
             },
-            onDismiss = { renameDoc = null },
+            onMessage = onMessage,
         )
-    }
-
-    deleteDoc?.let { doc ->
-        ConfirmDialog(
-            title = "Delete working copy?",
-            text = "\u201C${doc.name}\u201D will be removed from Lucid Docs. The original file you opened stays untouched.",
-            confirmLabel = "Delete",
-            destructive = true,
-            onConfirm = {
-                repo.deleteDoc(doc.id)
-                deleteDoc = null
-                onMessage("Removed from Lucid Docs.")
-            },
-            onDismiss = { deleteDoc = null },
-        )
-    }
-}
-
-@Composable
-private fun SheetAction(
-    icon: ImageVector,
-    label: String,
-    destructive: Boolean = false,
-    onClick: () -> Unit,
-) {
-    val palette = LucidTheme.palette
-    Surface(
-        onClick = onClick,
-        color = Color.Transparent,
-        modifier = Modifier.fillMaxWidth(),
-    ) {
-        Row(
-            modifier = Modifier
-                .heightIn(min = 52.dp)
-                .padding(horizontal = LucidSpace.xs),
-            verticalAlignment = Alignment.CenterVertically,
-        ) {
-            Icon(
-                icon,
-                contentDescription = null,
-                tint = if (destructive) palette.error else palette.text,
-                modifier = Modifier.size(LucidSpace.icon),
-            )
-            Spacer(Modifier.width(LucidSpace.lg))
-            Text(
-                label,
-                style = MaterialTheme.typography.titleMedium,
-                color = if (destructive) palette.error else palette.text,
-                maxLines = 1,
-                overflow = TextOverflow.Ellipsis,
-            )
-        }
     }
 }
 
@@ -834,7 +1078,12 @@ private fun FilesScreen(
 
     LazyColumn(
         modifier = Modifier.fillMaxSize(),
-        contentPadding = PaddingValues(start = LucidSpace.page, end = LucidSpace.page, top = LucidSpace.md, bottom = LucidSpace.huge),
+        contentPadding = PaddingValues(
+            start = LucidSpace.page,
+            end = LucidSpace.page,
+            top = LucidSpace.md,
+            bottom = LucidSpace.huge,
+        ),
         verticalArrangement = Arrangement.spacedBy(LucidSpace.md),
     ) {
         item(key = "header") {
@@ -930,28 +1179,39 @@ private fun FilesScreen(
             else -> items(visibleItems, key = { it.uri.toString() }) { item ->
                 LucidCard(
                     onClick = { onImportUri(item.uri, item.kind) },
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .height(LucidSpace.rowHeight),
+                    modifier = Modifier.fillMaxWidth(),
                 ) {
                     Row(
                         modifier = Modifier
-                            .fillMaxSize()
-                            .padding(horizontal = LucidSpace.md),
+                            .fillMaxWidth()
+                            .height(LucidSpace.rowHeight),
                         verticalAlignment = Alignment.CenterVertically,
                     ) {
-                        DocumentThumb(item.kind, size = LucidSpace.badge)
-                        Spacer(Modifier.width(LucidSpace.md))
-                        Column(Modifier.weight(1f)) {
-                            Text(item.name, style = MaterialTheme.typography.titleMedium, color = palette.text, maxLines = 1, overflow = TextOverflow.Ellipsis)
-                            Text(
-                                "${formatBytes(item.size)} · ${formatRelative(item.lastModified)}",
-                                style = MaterialTheme.typography.bodySmall,
-                                color = palette.textSecondary,
-                                maxLines = 1,
-                            )
+                        Box(
+                            modifier = Modifier
+                                .width(4.dp)
+                                .fillMaxHeight()
+                                .background(kindColor(item.kind)),
+                        )
+                        Row(
+                            modifier = Modifier
+                                .weight(1f)
+                                .padding(start = LucidSpace.md, end = LucidSpace.md),
+                            verticalAlignment = Alignment.CenterVertically,
+                        ) {
+                            DocumentThumb(item.kind, size = LucidSpace.badge)
+                            Spacer(Modifier.width(LucidSpace.md))
+                            Column(Modifier.weight(1f)) {
+                                Text(item.name, style = MaterialTheme.typography.titleMedium, color = palette.text, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                                Text(
+                                    "${formatDocumentDate(item.lastModified)} \u2022 ${formatBytes(item.size)}",
+                                    style = MaterialTheme.typography.bodySmall,
+                                    color = palette.textSecondary,
+                                    maxLines = 1,
+                                )
+                            }
+                            Icon(Icons.Rounded.ChevronRight, contentDescription = null, tint = palette.textTertiary)
                         }
-                        Icon(Icons.Rounded.ChevronRight, contentDescription = null, tint = palette.textTertiary)
                     }
                 }
             }
@@ -966,7 +1226,12 @@ private fun ToolsScreen(
 ) {
     LazyColumn(
         modifier = Modifier.fillMaxSize(),
-        contentPadding = PaddingValues(start = LucidSpace.page, end = LucidSpace.page, top = LucidSpace.md, bottom = LucidSpace.huge),
+        contentPadding = PaddingValues(
+            start = LucidSpace.page,
+            end = LucidSpace.page,
+            top = LucidSpace.md,
+            bottom = LucidSpace.huge,
+        ),
         verticalArrangement = Arrangement.spacedBy(LucidSpace.md),
     ) {
         item(key = "header") {
@@ -1031,8 +1296,8 @@ private fun InfoCard(
         Row(modifier = Modifier.padding(LucidSpace.lg)) {
             Box(
                 modifier = Modifier
-                    .size(40.dp)
-                    .clip(RoundedCornerShape(13.dp))
+                    .size(42.dp)
+                    .clip(RoundedCornerShape(14.dp))
                     .background(palette.primarySoft),
                 contentAlignment = Alignment.Center,
             ) {
@@ -1059,7 +1324,12 @@ private fun SettingsScreen(
     var confirmClear by remember { mutableStateOf(false) }
     LazyColumn(
         modifier = Modifier.fillMaxSize(),
-        contentPadding = PaddingValues(start = LucidSpace.page, end = LucidSpace.page, top = LucidSpace.md, bottom = LucidSpace.huge),
+        contentPadding = PaddingValues(
+            start = LucidSpace.page,
+            end = LucidSpace.page,
+            top = LucidSpace.md,
+            bottom = LucidSpace.huge,
+        ),
         verticalArrangement = Arrangement.spacedBy(LucidSpace.md),
     ) {
         item(key = "header") {

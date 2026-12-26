@@ -20,8 +20,10 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 
 /**
- * Semantic colour tokens for Lucid Docs. Warm ivory paper, charcoal ink and a restrained gold
- * accent; light and dark themes are designed independently rather than inverted.
+ * Semantic colour tokens for Lucid Docs. The palette follows the reference blue-on-pearl
+ * identity: a clean cool-pearl canvas, translucent glass surfaces with hairline specular borders,
+ * deep navy ink and one confident blue accent, with an obsidian-navy dark twin. File-format colours
+ * are reserved for document identity.
  */
 @Immutable
 data class LucidPalette(
@@ -54,70 +56,103 @@ data class LucidPalette(
     val slides: Color,
     val excel: Color,
     val scrim: Color,
+    val glassFillTop: Color,
+    val glassFillMid: Color,
+    val glassFillBottom: Color,
+    val glassSheen: Color,
+    val glassBorderStart: Color,
+    val glassBorderMid: Color,
+    val glassBorderEnd: Color,
+    val navFillTop: Color,
+    val navFillBottom: Color,
+    val navBorderStart: Color,
+    val navBorderEnd: Color,
 )
 
 private val LightPalette = LucidPalette(
-    background = Color(0xFFFAF6EF),
-    backgroundSecondary = Color(0xFFF3EDE1),
+    background = Color(0xFFEEF2F9),
+    backgroundSecondary = Color(0xFFE3ECF8),
     card = Color(0xFFFFFFFF),
     surfaceRaised = Color(0xFFFFFFFF),
-    cardMuted = Color(0xFFF5F0E5),
-    chrome = Color(0xFFFDFBF6),
-    text = Color(0xFF1E2126),
-    textSecondary = Color(0xFF6C685F),
-    textTertiary = Color(0xFF9C9589),
-    divider = Color(0xFFEDE5D6),
-    outline = Color(0xFFE3DAC8),
-    primary = Color(0xFFC2862B),
+    cardMuted = Color(0xFFE4EBF6),
+    chrome = Color(0xFFF8FAFF),
+    text = Color(0xFF0F172A),
+    textSecondary = Color(0xFF475569),
+    textTertiary = Color(0xFF7B8BA5),
+    divider = Color(0xFFDCE3F0),
+    outline = Color(0xFFBCC8DC),
+    primary = Color(0xFF1D6BFF),
     onPrimary = Color(0xFFFFFFFF),
-    primarySoft = Color(0xFFFBEEDA),
-    onPrimarySoft = Color(0xFF7A4F10),
-    gradientStart = Color(0xFFE9B45C),
-    gradientEnd = Color(0xFFC7882A),
+    primarySoft = Color(0xFFDBEAFE),
+    onPrimarySoft = Color(0xFF0F264E),
+    gradientStart = Color(0xFF38BDF8),
+    gradientEnd = Color(0xFF1D4ED8),
     onGradient = Color(0xFFFFFFFF),
-    accent = Color(0xFFE3A94A),
-    accentSoft = Color(0xFFF7E4C0),
-    success = Color(0xFF2F9E5F),
-    warning = Color(0xFFD98A1B),
-    error = Color(0xFFD0483F),
-    pdf = Color(0xFFE24C4B),
-    epub = Color(0xFF7A55D6),
-    word = Color(0xFF2F6BE0),
-    slides = Color(0xFFF0763A),
-    excel = Color(0xFF2E9E5B),
-    scrim = Color(0x66000000),
+    accent = Color(0xFF0284C7),
+    accentSoft = Color(0xFFE0F2FE),
+    success = Color(0xFF16A34A),
+    warning = Color(0xFFD97706),
+    error = Color(0xFFDC2626),
+    pdf = Color(0xFFEF4444),
+    epub = Color(0xFF7C3AED),
+    word = Color(0xFF2563EB),
+    slides = Color(0xFFF97316),
+    excel = Color(0xFF16A34A),
+    scrim = Color(0x99070C17),
+    glassFillTop = Color(0xBAFFFFFF),
+    glassFillMid = Color(0xB2ECF2FB),
+    glassFillBottom = Color(0xBCE1EAF8),
+    glassSheen = Color(0x38FFFFFF),
+    glassBorderStart = Color(0xCCFFFFFF),
+    glassBorderMid = Color(0x2E64748B),
+    glassBorderEnd = Color(0x42475569),
+    navFillTop = Color(0xCCFFFFFF),
+    navFillBottom = Color(0xCFE2EBF9),
+    navBorderStart = Color(0xCCFFFFFF),
+    navBorderEnd = Color(0x44475569),
 )
 
 private val DarkPalette = LucidPalette(
-    background = Color(0xFF14120F),
-    backgroundSecondary = Color(0xFF1A1713),
-    card = Color(0xFF201C17),
-    surfaceRaised = Color(0xFF272219),
-    cardMuted = Color(0xFF26211B),
-    chrome = Color(0xFF191612),
-    text = Color(0xFFF6F1E7),
-    textSecondary = Color(0xFFB6AE9F),
-    textTertiary = Color(0xFF8B8375),
-    divider = Color(0xFF332D24),
-    outline = Color(0xFF3D362B),
-    primary = Color(0xFFE9B65C),
-    onPrimary = Color(0xFF2A1D06),
-    primarySoft = Color(0xFF3A2D16),
-    onPrimarySoft = Color(0xFFF5D9A4),
-    gradientStart = Color(0xFFE3A94A),
-    gradientEnd = Color(0xFFB47F28),
-    onGradient = Color(0xFF221605),
-    accent = Color(0xFFE9B65C),
-    accentSoft = Color(0xFF3A2D16),
-    success = Color(0xFF6FC98E),
-    warning = Color(0xFFF0B25E),
-    error = Color(0xFFF08B7C),
-    pdf = Color(0xFFF17F79),
-    epub = Color(0xFFAD93EE),
-    word = Color(0xFF7EA6F2),
-    slides = Color(0xFFF5A271),
-    excel = Color(0xFF74C998),
-    scrim = Color(0x99000000),
+    background = Color(0xFF070C17),
+    backgroundSecondary = Color(0xFF0D1628),
+    card = Color(0xFF131D30),
+    surfaceRaised = Color(0xFF1A263D),
+    cardMuted = Color(0xFF1A263D),
+    chrome = Color(0xFF0B1322),
+    text = Color(0xFFFFFFFF),
+    textSecondary = Color(0xFFB8C4D9),
+    textTertiary = Color(0xFF8494AE),
+    divider = Color(0xFF26344D),
+    outline = Color(0xFF3A4C6B),
+    primary = Color(0xFF2B84FF),
+    onPrimary = Color(0xFFFFFFFF),
+    primarySoft = Color(0xFF122C54),
+    onPrimarySoft = Color(0xFFDCEBFF),
+    gradientStart = Color(0xFF64C8FF),
+    gradientEnd = Color(0xFF2B84FF),
+    onGradient = Color(0xFFFFFFFF),
+    accent = Color(0xFF64C8FF),
+    accentSoft = Color(0xFF0E324D),
+    success = Color(0xFF4ADE80),
+    warning = Color(0xFFFBBF24),
+    error = Color(0xFFFF6B6B),
+    pdf = Color(0xFFF87171),
+    epub = Color(0xFFA78BFA),
+    word = Color(0xFF60A5FA),
+    slides = Color(0xFFFB923C),
+    excel = Color(0xFF4ADE80),
+    scrim = Color(0xB3070C17),
+    glassFillTop = Color(0x4D2C3A52),
+    glassFillMid = Color(0x5C1B2538),
+    glassFillBottom = Color(0x6B121A2A),
+    glassSheen = Color(0x16FFFFFF),
+    glassBorderStart = Color(0x47FFFFFF),
+    glassBorderMid = Color(0x17FFFFFF),
+    glassBorderEnd = Color(0x28FFFFFF),
+    navFillTop = Color(0x663B4961),
+    navFillBottom = Color(0x7D1B2436),
+    navBorderStart = Color(0x52FFFFFF),
+    navBorderEnd = Color(0x26FFFFFF),
 )
 
 val LocalLucidPalette = staticCompositionLocalOf { LightPalette }
@@ -139,24 +174,27 @@ object LucidSpace {
     val xl = 20.dp
     val xxl = 28.dp
     val huge = 36.dp
-    val page = 20.dp
+    val page = 16.dp
     val touch = 48.dp
     val icon = 22.dp
     val iconLarge = 28.dp
     val tileMin = 108.dp
     val readerMaxWidth = 680.dp
-    val sheetMaxWidth = 680.dp
+    val sheetMaxWidth = 620.dp
+    val contentMax = 620.dp
 
     /** Fixed component heights so equivalent cards and rows always align. */
-    val rowHeight = 76.dp
+    val rowHeight = 74.dp
     val tileHeight = 104.dp
     val tileRowHeight = 94.dp
-    val heroHeight = 108.dp
+    val heroHeight = 184.dp
     val badge = 46.dp
     val badgeSmall = 32.dp
     val badgeLarge = 52.dp
     val topBar = 56.dp
-    val navBar = 66.dp
+    val navBar = 68.dp
+    val fab = 56.dp
+    val glassBorder = 1.dp
 }
 
 private val LucidTypography = Typography(
@@ -177,46 +215,46 @@ private val LucidTypography = Typography(
     headlineMedium = TextStyle(
         fontFamily = FontFamily.SansSerif,
         fontWeight = FontWeight.Bold,
-        fontSize = 21.sp,
-        lineHeight = 27.sp,
-        letterSpacing = (-0.2).sp,
+        fontSize = 22.sp,
+        lineHeight = 28.sp,
+        letterSpacing = (-0.3).sp,
     ),
     titleLarge = TextStyle(
         fontFamily = FontFamily.SansSerif,
         fontWeight = FontWeight.Bold,
-        fontSize = 18.sp,
-        lineHeight = 24.sp,
-        letterSpacing = (-0.1).sp,
+        fontSize = 20.sp,
+        lineHeight = 26.sp,
+        letterSpacing = (-0.2).sp,
     ),
     titleMedium = TextStyle(
         fontFamily = FontFamily.SansSerif,
         fontWeight = FontWeight.SemiBold,
-        fontSize = 15.sp,
-        lineHeight = 20.sp,
+        fontSize = 16.sp,
+        lineHeight = 22.sp,
     ),
     titleSmall = TextStyle(
         fontFamily = FontFamily.SansSerif,
         fontWeight = FontWeight.SemiBold,
-        fontSize = 13.sp,
-        lineHeight = 18.sp,
+        fontSize = 14.sp,
+        lineHeight = 19.sp,
     ),
     bodyLarge = TextStyle(
         fontFamily = FontFamily.SansSerif,
         fontWeight = FontWeight.Normal,
         fontSize = 15.sp,
-        lineHeight = 23.sp,
+        lineHeight = 22.sp,
     ),
     bodyMedium = TextStyle(
         fontFamily = FontFamily.SansSerif,
         fontWeight = FontWeight.Normal,
-        fontSize = 13.sp,
-        lineHeight = 19.sp,
+        fontSize = 14.sp,
+        lineHeight = 20.sp,
     ),
     bodySmall = TextStyle(
         fontFamily = FontFamily.SansSerif,
         fontWeight = FontWeight.Normal,
-        fontSize = 11.5.sp,
-        lineHeight = 16.sp,
+        fontSize = 12.sp,
+        lineHeight = 17.sp,
     ),
     labelLarge = TextStyle(
         fontFamily = FontFamily.SansSerif,
@@ -227,23 +265,24 @@ private val LucidTypography = Typography(
     labelMedium = TextStyle(
         fontFamily = FontFamily.SansSerif,
         fontWeight = FontWeight.Medium,
-        fontSize = 11.5.sp,
-        lineHeight = 15.sp,
+        fontSize = 12.sp,
+        lineHeight = 16.sp,
     ),
     labelSmall = TextStyle(
         fontFamily = FontFamily.SansSerif,
         fontWeight = FontWeight.Medium,
-        fontSize = 10.5.sp,
-        lineHeight = 13.sp,
+        fontSize = 11.sp,
+        lineHeight = 14.sp,
+        letterSpacing = 0.2.sp,
     ),
 )
 
 private val LucidShapes = Shapes(
     extraSmall = RoundedCornerShape(10.dp),
     small = RoundedCornerShape(14.dp),
-    medium = RoundedCornerShape(22.dp),
-    large = RoundedCornerShape(28.dp),
-    extraLarge = RoundedCornerShape(34.dp),
+    medium = RoundedCornerShape(18.dp),
+    large = RoundedCornerShape(22.dp),
+    extraLarge = RoundedCornerShape(28.dp),
 )
 
 @Composable
@@ -258,12 +297,12 @@ fun LucidTheme(
             onPrimary = palette.onPrimary,
             primaryContainer = palette.primarySoft,
             onPrimaryContainer = palette.onPrimarySoft,
-            secondary = palette.textSecondary,
+            secondary = palette.accent,
             onSecondary = palette.card,
             secondaryContainer = palette.cardMuted,
             onSecondaryContainer = palette.text,
             tertiary = palette.accent,
-            onTertiary = palette.onPrimary,
+            onTertiary = palette.card,
             tertiaryContainer = palette.accentSoft,
             onTertiaryContainer = palette.text,
             background = palette.background,
@@ -272,7 +311,12 @@ fun LucidTheme(
             onSurface = palette.text,
             surfaceVariant = palette.cardMuted,
             onSurfaceVariant = palette.textSecondary,
-            outline = palette.textSecondary,
+            surfaceContainerLowest = palette.card,
+            surfaceContainerLow = palette.card,
+            surfaceContainer = palette.surfaceRaised,
+            surfaceContainerHigh = palette.cardMuted,
+            surfaceContainerHighest = palette.cardMuted,
+            outline = palette.outline,
             outlineVariant = palette.divider,
             error = palette.error,
             onError = palette.card,
@@ -284,12 +328,12 @@ fun LucidTheme(
             onPrimary = palette.onPrimary,
             primaryContainer = palette.primarySoft,
             onPrimaryContainer = palette.onPrimarySoft,
-            secondary = palette.textSecondary,
+            secondary = palette.accent,
             onSecondary = palette.card,
             secondaryContainer = palette.cardMuted,
             onSecondaryContainer = palette.text,
             tertiary = palette.accent,
-            onTertiary = palette.onPrimary,
+            onTertiary = palette.card,
             tertiaryContainer = palette.accentSoft,
             onTertiaryContainer = palette.text,
             background = palette.background,
@@ -298,7 +342,12 @@ fun LucidTheme(
             onSurface = palette.text,
             surfaceVariant = palette.cardMuted,
             onSurfaceVariant = palette.textSecondary,
-            outline = palette.textSecondary,
+            surfaceContainerLowest = palette.card,
+            surfaceContainerLow = palette.card,
+            surfaceContainer = palette.surfaceRaised,
+            surfaceContainerHigh = palette.cardMuted,
+            surfaceContainerHighest = palette.cardMuted,
+            outline = palette.outline,
             outlineVariant = palette.divider,
             error = palette.error,
             onError = palette.onPrimary,

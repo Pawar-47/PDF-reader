@@ -168,13 +168,15 @@ private fun pdfMarkLabel(type: PdfMarkType): String = when (type) {
 }
 
 private val PdfInkColors = listOf(
-    0xFF2F6FC4.toInt(),
-    0xFF171A18.toInt(),
-    0xFFC7483B.toInt(),
-    0xFF8A6A3B.toInt(),
-    0xFFB7791F.toInt(),
-    0xFFF4C542.toInt(),
+    0xFF2563EB.toInt(),
+    0xFF0F172A.toInt(),
+    0xFFEF4444.toInt(),
+    0xFFF59E0B.toInt(),
+    0xFF16A34A.toInt(),
+    0xFF7C3AED.toInt(),
 )
+
+private val PdfOverlayPill = Color(0xCC0F172A)
 
 @Composable
 fun PdfScreen(
@@ -510,46 +512,57 @@ fun PdfScreen(
             }
         },
         bottomBar = {
-            BottomActionBar {
-                BottomActionButton(
-                    label = "Annotate",
-                    icon = Icons.Rounded.Edit,
-                    onClick = { showTools = true },
-                    selected = tool != PdfTool.NONE,
-                    enabled = !vm.loading && vm.error == null,
-                    modifier = Modifier.weight(1f),
-                )
-                BottomActionButton(
-                    label = "Highlight",
-                    icon = Icons.Rounded.FormatColorFill,
-                    onClick = { setTool(if (tool == PdfTool.HIGHLIGHT) PdfTool.NONE else PdfTool.HIGHLIGHT) },
-                    selected = tool == PdfTool.HIGHLIGHT,
-                    enabled = !vm.loading && vm.error == null,
-                    modifier = Modifier.weight(1f),
-                )
-                BottomActionButton(
-                    label = "Draw",
-                    icon = Icons.Rounded.Gesture,
-                    onClick = { setTool(if (tool == PdfTool.PEN) PdfTool.NONE else PdfTool.PEN) },
-                    selected = tool == PdfTool.PEN,
-                    enabled = !vm.loading && vm.error == null,
-                    modifier = Modifier.weight(1f),
-                )
-                BottomActionButton(
-                    label = "Text",
-                    icon = Icons.Rounded.TextFields,
-                    onClick = { setTool(if (tool == PdfTool.TEXT) PdfTool.NONE else PdfTool.TEXT) },
-                    selected = tool == PdfTool.TEXT,
-                    enabled = !vm.loading && vm.error == null,
-                    modifier = Modifier.weight(1f),
-                )
-                BottomActionButton(
-                    label = "More",
-                    icon = Icons.Rounded.MoreVert,
-                    onClick = { showMore = true },
-                    enabled = !vm.loading && vm.error == null,
-                    modifier = Modifier.weight(1f),
-                )
+            val markToolActive = tool == PdfTool.PEN || tool == PdfTool.HIGHLIGHT ||
+                tool == PdfTool.UNDERLINE || tool == PdfTool.STRIKE || tool == PdfTool.SIGN
+            Column {
+                if (markToolActive && !vm.loading && vm.error == null) {
+                    PdfQuickColorStrip(
+                        selected = colorIndex,
+                        onSelect = { colorIndex = it },
+                        onMore = { showTools = true },
+                    )
+                }
+                BottomActionBar {
+                    BottomActionButton(
+                        label = "Annotate",
+                        icon = Icons.Rounded.Edit,
+                        onClick = { showTools = true },
+                        selected = tool != PdfTool.NONE,
+                        enabled = !vm.loading && vm.error == null,
+                        modifier = Modifier.weight(1f),
+                    )
+                    BottomActionButton(
+                        label = "Highlight",
+                        icon = Icons.Rounded.FormatColorFill,
+                        onClick = { setTool(if (tool == PdfTool.HIGHLIGHT) PdfTool.NONE else PdfTool.HIGHLIGHT) },
+                        selected = tool == PdfTool.HIGHLIGHT,
+                        enabled = !vm.loading && vm.error == null,
+                        modifier = Modifier.weight(1f),
+                    )
+                    BottomActionButton(
+                        label = "Draw",
+                        icon = Icons.Rounded.Gesture,
+                        onClick = { setTool(if (tool == PdfTool.PEN) PdfTool.NONE else PdfTool.PEN) },
+                        selected = tool == PdfTool.PEN,
+                        enabled = !vm.loading && vm.error == null,
+                        modifier = Modifier.weight(1f),
+                    )
+                    BottomActionButton(
+                        label = "Text",
+                        icon = Icons.Rounded.TextFields,
+                        onClick = { setTool(if (tool == PdfTool.TEXT) PdfTool.NONE else PdfTool.TEXT) },
+                        selected = tool == PdfTool.TEXT,
+                        enabled = !vm.loading && vm.error == null,
+                        modifier = Modifier.weight(1f),
+                    )
+                    BottomActionButton(
+                        label = "More",
+                        icon = Icons.Rounded.MoreVert,
+                        onClick = { showMore = true },
+                        enabled = !vm.loading && vm.error == null,
+                        modifier = Modifier.weight(1f),
+                    )
+                }
             }
         },
     ) { padding ->
@@ -731,8 +744,8 @@ fun PdfScreen(
                     Surface(
                         onClick = { if (vm.pageCount > 1) showGoToPage = true },
                         shape = CircleShape,
-                        color = LucidTheme.palette.chrome.copy(alpha = 0.94f),
-                        shadowElevation = 2.dp,
+                        color = PdfOverlayPill,
+                        shadowElevation = 4.dp,
                         modifier = Modifier
                             .align(Alignment.BottomCenter)
                             .padding(bottom = LucidSpace.md),
@@ -984,32 +997,72 @@ fun PdfScreen(
                     .padding(bottom = LucidSpace.xxl)
                     .verticalScroll(rememberScrollState()),
             ) {
-                Text("More tools", style = MaterialTheme.typography.titleLarge, color = LucidTheme.palette.text)
-                Spacer(Modifier.height(LucidSpace.sm))
-                PdfSheetAction(
-                    if (continuousScroll) Icons.Rounded.ViewCarousel else Icons.Rounded.ViewStream,
-                    if (continuousScroll) "Switch to single-page swipe" else "Switch to continuous scroll",
-                ) { showMore = false; toggleScrollMode() }
-                PdfSheetAction(Icons.Rounded.Description, "Arrange pages") { showMore = false; showPages = true }
-                PdfSheetAction(Icons.Rounded.Assignment, "Fill form fields") { showMore = false; showForms = true }
-                PdfSheetAction(Icons.Rounded.Search, "Search in document") { showMore = false; showSearch = true }
-                PdfSheetAction(Icons.Rounded.ContentCopy, "Select & copy page text") { showMore = false; showText = true }
-                PdfSheetAction(Icons.Rounded.Info, "Copy structure report") {
-                    showMore = false
-                    scope.launch {
-                        reportClipboard.setText(AnnotatedString(vm.structureReport()))
-                        message("PDF structure report copied to the clipboard.")
-                    }
-                }
-                if (vm.marks.any { it.page == currentPage } || vm.stamps.any { it.page == currentPage }) {
-                    PdfSheetAction(Icons.Rounded.Delete, "Clear marks on page ${currentPage + 1}") {
+                SheetDocumentHeader(
+                    doc = doc,
+                    supporting = "PDF \u00B7 ${formatBytes(doc.size)} \u00B7 Page ${currentPage + 1} of ${maxOf(1, vm.pageCount)}",
+                )
+                Spacer(Modifier.height(LucidSpace.xs))
+                SheetSectionLabel("Actions")
+                SheetActionRow(Icons.Rounded.Share, "Share", onClick = { showMore = false; io.share(doc.name) })
+                SheetActionRow(
+                    icon = Icons.Rounded.Save,
+                    label = "Save a Copy",
+                    onClick = { showMore = false; io.saveCopy(doc.name) },
+                    supporting = "Never overwrites your original file",
+                )
+                SheetSectionLabel("Page Management")
+                SheetActionRow(
+                    icon = Icons.Rounded.Add,
+                    label = "Add Pages",
+                    onClick = { showMore = false; showPages = true },
+                    supporting = "Insert a blank page or merge another PDF",
+                )
+                SheetActionRow(
+                    icon = Icons.Rounded.ContentCopy,
+                    label = "Extract Pages",
+                    onClick = { showMore = false; showPages = true },
+                    supporting = "Save a single page as a new PDF",
+                )
+                SheetActionRow(
+                    icon = Icons.Rounded.Description,
+                    label = "Merge Files",
+                    onClick = { showMore = false; pdfPicker.launch(arrayOf("application/pdf")) },
+                    supporting = "Add pages from another PDF",
+                )
+                SheetSectionLabel("View & Tools")
+                SheetActionRow(
+                    icon = if (continuousScroll) Icons.Rounded.ViewCarousel else Icons.Rounded.ViewStream,
+                    label = if (continuousScroll) "Switch to single-page swipe" else "Switch to continuous scroll",
+                    onClick = { showMore = false; toggleScrollMode() },
+                )
+                SheetActionRow(Icons.Rounded.Search, "Search in document", onClick = { showMore = false; showSearch = true })
+                SheetActionRow(Icons.Rounded.Assignment, "Fill form fields", onClick = { showMore = false; showForms = true })
+                SheetActionRow(Icons.Rounded.ContentCopy, "Select & copy page text", onClick = { showMore = false; showText = true })
+                SheetActionRow(
+                    icon = Icons.Rounded.Info,
+                    label = "Copy structure report",
+                    onClick = {
                         showMore = false
-                        vm.clearAnnotations(currentPage)
-                    }
+                        scope.launch {
+                            reportClipboard.setText(AnnotatedString(vm.structureReport()))
+                            message("PDF structure report copied to the clipboard.")
+                        }
+                    },
+                )
+                if (vm.marks.any { it.page == currentPage } || vm.stamps.any { it.page == currentPage }) {
+                    SheetActionRow(
+                        icon = Icons.Rounded.Delete,
+                        label = "Clear marks on page ${currentPage + 1}",
+                        onClick = {
+                            showMore = false
+                            vm.clearAnnotations(currentPage)
+                        },
+                        destructive = true,
+                    )
                 }
-                PdfSheetAction(Icons.Rounded.Save, "Save a copy\u2026") { showMore = false; io.saveCopy(doc.name) }
-                PdfSheetAction(Icons.Rounded.Share, "Share") { showMore = false; io.share(doc.name) }
-                PdfSheetAction(Icons.Rounded.Info, "About PDF editing") { showMore = false; showInfo = true }
+                SheetActionRow(Icons.Rounded.Info, "About PDF editing", onClick = { showMore = false; showInfo = true })
+                Spacer(Modifier.height(LucidSpace.md))
+                SheetCancelButton(onClick = { showMore = false })
             }
         }
     }
@@ -1062,7 +1115,7 @@ private fun PdfPageCounter(
     Text(
         text = label,
         style = MaterialTheme.typography.labelMedium,
-        color = LucidTheme.palette.text,
+        color = Color.White,
         modifier = modifier,
     )
 }
@@ -1214,7 +1267,7 @@ private fun PdfContinuousPage(
             } else if (failed) {
                 Text(
                     "This page could not be rendered.",
-                    color = Color(0xFFB3261E),
+                    color = LucidTheme.palette.error,
                     style = MaterialTheme.typography.bodyMedium,
                     modifier = Modifier
                         .align(Alignment.Center)
@@ -1314,7 +1367,7 @@ private fun PdfPage(
             } else if (failed) {
                 Text(
                     "This page could not be rendered.",
-                    color = Color(0xFFB3261E),
+                    color = LucidTheme.palette.error,
                     style = MaterialTheme.typography.bodyMedium,
                     modifier = Modifier
                         .align(Alignment.Center)
@@ -1775,30 +1828,36 @@ private fun PdfPagesSheet(
             .padding(horizontal = LucidSpace.page)
             .padding(bottom = LucidSpace.xxl),
     ) {
-        Text("Arrange pages", style = MaterialTheme.typography.titleLarge, color = LucidTheme.palette.text)
+        Text("Page Management", style = MaterialTheme.typography.titleLarge, color = LucidTheme.palette.text)
         Spacer(Modifier.height(LucidSpace.xs))
         Text(
             "$count ${if (count == 1) "page" else "pages"} · changes are applied to your Lucid Docs copy when you save.",
             style = MaterialTheme.typography.bodySmall,
             color = LucidTheme.palette.textSecondary,
         )
+        Spacer(Modifier.height(LucidSpace.sm))
+        SheetActionRow(
+            icon = Icons.Rounded.Add,
+            label = "Add Pages",
+            onClick = onInsertBlank,
+            supporting = "Insert a blank page after page ${currentPage + 1}",
+        )
+        SheetActionRow(
+            icon = Icons.Rounded.ContentCopy,
+            label = "Extract Pages",
+            onClick = { vm.extractPage(currentPage, sourceName, onMessage) },
+            supporting = "Save page ${currentPage + 1} as a new PDF",
+        )
+        SheetActionRow(
+            icon = Icons.Rounded.Description,
+            label = "Merge Files",
+            onClick = onMerge,
+            supporting = "Add pages from another PDF",
+        )
         Spacer(Modifier.height(LucidSpace.md))
-        Row(
-            modifier = Modifier.horizontalScroll(rememberScrollState()),
-            horizontalArrangement = Arrangement.spacedBy(LucidSpace.sm),
-        ) {
-            LucidChoiceChip(label = "Insert blank after ${currentPage + 1}", selected = false, onClick = onInsertBlank)
-            LucidChoiceChip(label = "Add PDF…", selected = false, onClick = onMerge)
-            LucidChoiceChip(
-                label = "Extract page ${currentPage + 1}",
-                selected = false,
-                onClick = {
-                    vm.extractPage(currentPage, sourceName, onMessage)
-                },
-            )
-        }
-        Spacer(Modifier.height(LucidSpace.md))
-        LazyColumn(modifier = Modifier.heightIn(max = 380.dp)) {
+        Text("All pages", style = MaterialTheme.typography.titleSmall, color = LucidTheme.palette.text)
+        Spacer(Modifier.height(LucidSpace.xs))
+        LazyColumn(modifier = Modifier.heightIn(max = 360.dp)) {
             items(count, key = { "pdf-page-$it" }) { index ->
                 Row(
                     modifier = Modifier.fillMaxWidth(),
@@ -2077,6 +2136,73 @@ private fun PdfSheetAction(
                 color = palette.text,
                 maxLines = 1,
                 overflow = TextOverflow.Ellipsis,
+            )
+        }
+    }
+}
+
+
+@Composable
+private fun PdfQuickColorStrip(
+    selected: Int,
+    onSelect: (Int) -> Unit,
+    onMore: () -> Unit,
+) {
+    val palette = LucidTheme.palette
+    Surface(color = palette.chrome) {
+        Column {
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .horizontalScroll(rememberScrollState())
+                    .padding(horizontal = LucidSpace.md, vertical = 6.dp),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(LucidSpace.sm),
+            ) {
+                PdfInkColors.forEachIndexed { index, color ->
+                    Box(
+                        modifier = Modifier
+                            .size(40.dp)
+                            .clip(CircleShape)
+                            .clickable { onSelect(index) }
+                            .semantics {
+                                contentDescription = "Ink colour ${index + 1}${if (index == selected) ", selected" else ""}"
+                            },
+                        contentAlignment = Alignment.Center,
+                    ) {
+                        Surface(
+                            shape = CircleShape,
+                            color = Color(color),
+                            border = if (index == selected) {
+                                BorderStroke(2.5.dp, palette.primary)
+                            } else {
+                                BorderStroke(1.dp, palette.divider)
+                            },
+                            modifier = Modifier.size(26.dp),
+                        ) {}
+                    }
+                }
+                Box(
+                    modifier = Modifier
+                        .size(40.dp)
+                        .clip(CircleShape)
+                        .clickable(onClick = onMore)
+                        .semantics { contentDescription = "More colours and tools" },
+                    contentAlignment = Alignment.Center,
+                ) {
+                    Icon(
+                        imageVector = Icons.Rounded.Add,
+                        contentDescription = null,
+                        tint = palette.textSecondary,
+                        modifier = Modifier.size(20.dp),
+                    )
+                }
+            }
+            Box(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .height(1.dp)
+                    .background(palette.divider.copy(alpha = 0.8f)),
             )
         }
     }

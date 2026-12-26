@@ -3,6 +3,7 @@
 package com.luciddocs.app
 
 import android.app.Application
+import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.horizontalScroll
@@ -22,6 +23,7 @@ import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.itemsIndexed
@@ -35,8 +37,10 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.Bookmark
 import androidx.compose.material.icons.rounded.BookmarkBorder
 import androidx.compose.material.icons.rounded.Close
+import androidx.compose.material.icons.rounded.DarkMode
 import androidx.compose.material.icons.rounded.Delete
 import androidx.compose.material.icons.rounded.Edit
+import androidx.compose.material.icons.rounded.LightMode
 import androidx.compose.material.icons.rounded.MenuBook
 import androidx.compose.material.icons.rounded.MoreVert
 import androidx.compose.material.icons.rounded.PictureAsPdf
@@ -55,6 +59,7 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.ModalBottomSheet
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Slider
+import androidx.compose.material3.SliderDefaults
 import androidx.compose.material3.SnackbarHostState
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
@@ -74,6 +79,7 @@ import androidx.compose.runtime.snapshotFlow
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
@@ -93,6 +99,7 @@ import kotlin.math.roundToInt
 
 private data class ReaderTone(
     val bg: Color,
+    val bgSecondary: Color,
     val surface: Color,
     val ink: Color,
     val muted: Color,
@@ -101,41 +108,48 @@ private data class ReaderTone(
     val accentSoft: Color,
     val onAccentSoft: Color,
     val divider: Color,
+    val border: Color,
 )
 
 private fun readerTone(theme: ReaderSettings.ReaderTheme): ReaderTone = when (theme) {
     ReaderSettings.ReaderTheme.PAPER -> ReaderTone(
-        bg = Color(0xFFFAF6EF),
-        surface = Color(0xFFF1E9DA),
-        ink = Color(0xFF1E2126),
-        muted = Color(0xFF6C685F),
-        accent = Color(0xFFB0761F),
+        bg = Color(0xFFFDF7EC),
+        bgSecondary = Color(0xFFF8EBDD),
+        surface = Color(0xFFF6ECDD),
+        ink = Color(0xFF1F2937),
+        muted = Color(0xFF6F6557),
+        accent = Color(0xFF1D6BFF),
         onAccent = Color(0xFFFFFFFF),
-        accentSoft = Color(0xFFF6E6C8),
-        onAccentSoft = Color(0xFF6A4408),
-        divider = Color(0xFFE3D8C4),
+        accentSoft = Color(0xFFDBEAFE),
+        onAccentSoft = Color(0xFF1E3A8A),
+        divider = Color(0xFFEADBC3),
+        border = Color(0xFFE2CFB3),
     )
     ReaderSettings.ReaderTheme.SEPIA -> ReaderTone(
-        bg = Color(0xFFF1E4CD),
-        surface = Color(0xFFE7D7BA),
+        bg = Color(0xFFF4E7D2),
+        bgSecondary = Color(0xFFEEDCC0),
+        surface = Color(0xFFEAD8BC),
         ink = Color(0xFF372B1B),
         muted = Color(0xFF67543D),
-        accent = Color(0xFF7A4F1D),
+        accent = Color(0xFF2563EB),
         onAccent = Color(0xFFFFFFFF),
-        accentSoft = Color(0xFFE2CBAA),
-        onAccentSoft = Color(0xFF37220C),
+        accentSoft = Color(0xFFFDE8C8),
+        onAccentSoft = Color(0xFF5A3B10),
         divider = Color(0xFFD5C19F),
+        border = Color(0xFFC9B38C),
     )
     ReaderSettings.ReaderTheme.NIGHT -> ReaderTone(
-        bg = Color(0xFF14120F),
-        surface = Color(0xFF1F1B16),
-        ink = Color(0xFFF3EDE1),
-        muted = Color(0xFFA9A192),
-        accent = Color(0xFFE9B65C),
-        onAccent = Color(0xFF2A1D06),
-        accentSoft = Color(0xFF3A2D16),
-        onAccentSoft = Color(0xFFF5D9A4),
-        divider = Color(0xFF342D24),
+        bg = Color(0xFF070C17),
+        bgSecondary = Color(0xFF0D1628),
+        surface = Color(0xFF131D30),
+        ink = Color(0xFFF1F5F9),
+        muted = Color(0xFFA8B6CC),
+        accent = Color(0xFF64C8FF),
+        onAccent = Color(0xFF0A1220),
+        accentSoft = Color(0xFF122C54),
+        onAccentSoft = Color(0xFFDCEBFF),
+        divider = Color(0xFF26344D),
+        border = Color(0xFF3A4C6B),
     )
 }
 
@@ -143,16 +157,35 @@ private fun readerPalette(base: LucidPalette, theme: ReaderSettings.ReaderTheme)
     val tone = readerTone(theme)
     return base.copy(
         background = tone.bg,
+        backgroundSecondary = tone.bgSecondary,
         chrome = tone.bg,
         card = tone.surface,
+        surfaceRaised = tone.surface,
         cardMuted = tone.surface,
         text = tone.ink,
         textSecondary = tone.muted,
+        textTertiary = tone.muted.copy(alpha = 0.8f),
         divider = tone.divider,
+        outline = tone.border,
         primary = tone.accent,
         onPrimary = tone.onAccent,
         primarySoft = tone.accentSoft,
         onPrimarySoft = tone.onAccentSoft,
+        gradientStart = tone.accent,
+        gradientEnd = tone.accent,
+        accent = tone.accent,
+        accentSoft = tone.accentSoft,
+        glassFillTop = tone.surface.copy(alpha = 0.96f),
+        glassFillMid = tone.surface.copy(alpha = 0.94f),
+        glassFillBottom = tone.surface,
+        glassSheen = Color.Transparent,
+        glassBorderStart = tone.border,
+        glassBorderMid = tone.divider,
+        glassBorderEnd = tone.border,
+        navFillTop = tone.surface,
+        navFillBottom = tone.surface,
+        navBorderStart = tone.border,
+        navBorderEnd = tone.border,
     )
 }
 
@@ -377,7 +410,11 @@ private fun EpubReader(
             modifier = Modifier
                 .padding(padding)
                 .fillMaxSize()
-                .background(LucidTheme.palette.background),
+                .background(
+                    Brush.verticalGradient(
+                        listOf(LucidTheme.palette.background, LucidTheme.palette.backgroundSecondary),
+                    ),
+                ),
         ) {
             when {
                 vm.loading -> Column(
@@ -418,8 +455,11 @@ private fun EpubReader(
                     } else {
                         LazyColumn(
                             state = listState,
-                            modifier = Modifier.fillMaxSize(),
-                            contentPadding = PaddingValues(horizontal = LucidSpace.page, vertical = LucidSpace.xl),
+                            modifier = Modifier
+                                .fillMaxSize()
+                                .widthIn(max = LucidSpace.readerMaxWidth)
+                                .align(Alignment.TopCenter),
+                            contentPadding = PaddingValues(horizontal = 24.dp, vertical = 24.dp),
                             verticalArrangement = Arrangement.spacedBy(14.dp),
                         ) {
                             itemsIndexed(
@@ -434,26 +474,64 @@ private fun EpubReader(
             }
             if (chapters.isNotEmpty()) {
                 val fraction = ((safeChapter + 1f) / chapters.size).coerceIn(0f, 1f)
-                Column(
+                var scrubChapter by remember(safeChapter, chapters.size) { mutableStateOf(safeChapter.toFloat()) }
+                val readerPalette = LucidTheme.palette
+                Surface(
+                    shape = MaterialTheme.shapes.large,
+                    color = readerPalette.card.copy(alpha = 0.94f),
+                    border = BorderStroke(1.dp, readerPalette.divider),
                     modifier = Modifier
                         .align(Alignment.BottomCenter)
-                        .fillMaxWidth(),
-                    horizontalAlignment = Alignment.End,
+                        .fillMaxWidth()
+                        .padding(horizontal = LucidSpace.sm, vertical = 4.dp),
                 ) {
-                    Text(
-                        "${(fraction * 100).toInt()}%",
-                        style = MaterialTheme.typography.labelSmall,
-                        color = LucidTheme.palette.textSecondary,
-                        modifier = Modifier.padding(horizontal = LucidSpace.page, vertical = 2.dp),
-                    )
-                    LinearProgressIndicator(
-                        progress = { fraction },
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .height(3.dp),
-                        color = LucidTheme.palette.primary,
-                        trackColor = LucidTheme.palette.divider,
-                    )
+                    Column(Modifier.padding(horizontal = LucidSpace.md, vertical = 2.dp)) {
+                        Slider(
+                            value = scrubChapter.coerceIn(0f, maxOf(0, chapters.size - 1).toFloat()),
+                            onValueChange = { scrubChapter = it },
+                            onValueChangeFinished = { goToChapter(scrubChapter.roundToInt()) },
+                            valueRange = 0f..maxOf(1, chapters.size - 1).toFloat(),
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .height(40.dp),
+                            colors = SliderDefaults.colors(
+                                thumbColor = readerPalette.primary,
+                                activeTrackColor = readerPalette.primary,
+                                inactiveTrackColor = readerPalette.divider,
+                            ),
+                        )
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            verticalAlignment = Alignment.CenterVertically,
+                        ) {
+                            Spacer(Modifier.width(LucidSpace.touch))
+                            Text(
+                                "Chapter ${safeChapter + 1} / ${chapters.size} \u00B7 ${(fraction * 100).toInt()}%",
+                                style = MaterialTheme.typography.labelSmall,
+                                color = readerPalette.textSecondary,
+                                textAlign = TextAlign.Center,
+                                modifier = Modifier.weight(1f),
+                            )
+                            IconButton(
+                                onClick = {
+                                    val nextTheme = if (settings.readingTheme == ReaderSettings.ReaderTheme.NIGHT) {
+                                        ReaderSettings.ReaderTheme.PAPER
+                                    } else {
+                                        ReaderSettings.ReaderTheme.NIGHT
+                                    }
+                                    repo.updateReaderSettings { it.copy(theme = nextTheme.ordinal) }
+                                },
+                                modifier = Modifier.size(40.dp),
+                            ) {
+                                Icon(
+                                    imageVector = if (settings.readingTheme == ReaderSettings.ReaderTheme.NIGHT) Icons.Rounded.LightMode else Icons.Rounded.DarkMode,
+                                    contentDescription = if (settings.readingTheme == ReaderSettings.ReaderTheme.NIGHT) "Switch to paper reading" else "Switch to night reading",
+                                    tint = if (settings.readingTheme == ReaderSettings.ReaderTheme.NIGHT) readerPalette.primary else readerPalette.textSecondary,
+                                    modifier = Modifier.size(20.dp),
+                                )
+                            }
+                        }
+                    }
                 }
             }
         }
@@ -681,8 +759,12 @@ private fun EpubBlockView(
                 fontWeight = FontWeight.Bold,
                 fontSize = (settings.fontSize * 1.55f).sp,
                 lineHeight = (settings.fontSize * settings.lineHeight * 1.22f).sp,
+                textAlign = TextAlign.Center,
             ),
             color = palette.text,
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(top = LucidSpace.sm, bottom = LucidSpace.xs),
         )
         EpubBlockKind.HEADING -> Text(
             text = block.text,

@@ -325,8 +325,15 @@ fun SheetsScreen(
         dirty = vm.dirty,
         snackbarHostState = snackbar,
         topActions = {
-            IconButton(onClick = { io.share(doc.name) }, enabled = snapshot != null) {
-                Icon(Icons.Rounded.Share, contentDescription = "Share spreadsheet", tint = LucidTheme.palette.text)
+            IconButton(onClick = saveLocal, enabled = snapshot != null && !saving && vm.dirty) {
+                Icon(
+                    imageVector = Icons.Rounded.Check,
+                    contentDescription = "Save spreadsheet edits",
+                    tint = if (vm.dirty) LucidTheme.palette.primary else LucidTheme.palette.textSecondary,
+                )
+            }
+            IconButton(onClick = { focusTick += 1 }, enabled = snapshot != null) {
+                Icon(Icons.Rounded.Edit, contentDescription = "Edit cell value in the formula bar", tint = LucidTheme.palette.text)
             }
             Box {
                 IconButton(onClick = { menuOpen = true }, enabled = snapshot != null) {
@@ -404,24 +411,24 @@ fun SheetsScreen(
                 snapshot == null -> Unit
                 else -> {
                     Column(Modifier.fillMaxSize()) {
-                        Surface(color = LucidTheme.palette.chrome) {
+                        Surface(color = LucidTheme.palette.card) {
                             Row(
                                 modifier = Modifier
                                     .fillMaxWidth()
-                                    .padding(horizontal = LucidSpace.sm, vertical = LucidSpace.xs),
+                                    .padding(horizontal = LucidSpace.sm, vertical = 6.dp),
                                 verticalAlignment = Alignment.CenterVertically,
                             ) {
                                 Surface(
-                                    shape = MaterialTheme.shapes.small,
-                                    color = LucidTheme.palette.cardMuted,
+                                    shape = CircleShape,
+                                    color = LucidTheme.palette.primarySoft,
                                     modifier = Modifier.widthIn(min = 56.dp),
                                 ) {
                                     Text(
                                         rangeName,
                                         style = MaterialTheme.typography.titleSmall,
-                                        color = LucidTheme.palette.text,
+                                        color = LucidTheme.palette.primary,
                                         textAlign = TextAlign.Center,
-                                        modifier = Modifier.padding(horizontal = LucidSpace.sm, vertical = LucidSpace.sm),
+                                        modifier = Modifier.padding(horizontal = LucidSpace.sm, vertical = 6.dp),
                                     )
                                 }
                                 Spacer(Modifier.width(LucidSpace.sm))
@@ -438,7 +445,7 @@ fun SheetsScreen(
                                     },
                                     placeholder = { Text("Value or =FORMULA", style = MaterialTheme.typography.bodySmall) },
                                     textStyle = MaterialTheme.typography.bodyMedium,
-                                    shape = MaterialTheme.shapes.small,
+                                    shape = CircleShape,
                                     keyboardOptions = KeyboardOptions(imeAction = ImeAction.Done),
                                     keyboardActions = KeyboardActions(onDone = { applyFormulaBar() }),
                                     modifier = Modifier
@@ -864,7 +871,7 @@ private fun SheetGrid(
         val firstCol = firstVisible(geometry.colLefts, cols, sx)
         val lastCol = lastVisible(geometry.colLefts, cols, sx + bodyWidth, firstCol)
 
-        drawRect(SheetBodyBgColor, topLeft = Offset(headerWidth, headerHeight), size = Size(bodyWidth, bodyHeight))
+        drawRect(palette.card, topLeft = Offset(headerWidth, headerHeight), size = Size(bodyWidth, bodyHeight))
 
         // Cell fills first, so text and grid sit above them.
         for (r in firstRow..lastRow) {
@@ -886,15 +893,16 @@ private fun SheetGrid(
         val cellPadPx = 2.5.dp.toPx()
         for (r in firstRow..lastRow) {
             val y = headerHeight + geometry.rowTops[r + 1] - sy
-            drawLine(SheetGridColor, Offset(headerWidth, y), Offset(size.width, y), gridStroke)
+            drawLine(palette.divider, Offset(headerWidth, y), Offset(size.width, y), gridStroke)
         }
         for (c in firstCol..lastCol) {
             val x = headerWidth + geometry.colLefts[c + 1] - sx
-            drawLine(SheetGridColor, Offset(x, headerHeight), Offset(x, size.height), gridStroke)
+            drawLine(palette.divider, Offset(x, headerHeight), Offset(x, size.height), gridStroke)
         }
 
         val native = drawContext.canvas.nativeCanvas
         cellPaint.textAlign = AndroidPaint.Align.LEFT
+        val defaultTextArgb = palette.text.toArgb()
         for (r in firstRow..lastRow) {
             val top = headerHeight + geometry.rowTops[r] - sy
             val height = geometry.rowHeights[r]
@@ -904,18 +912,19 @@ private fun SheetGrid(
                 val width = geometry.colWidths[c]
                 if (cell.borders) {
                     drawRect(
-                        color = SheetBorderColor,
+                        color = palette.outline,
                         topLeft = Offset(left, top),
                         size = Size(width, height),
                         style = Stroke(borderStroke),
                     )
                 }
                 if (cell.display.isNotEmpty()) {
-                    drawSheetCellText(native, cellPaint, typefaces, reusableLines, cell, left, top, width, height, cellPadPx)
+                    drawSheetCellText(native, cellPaint, typefaces, reusableLines, cell, left, top, width, height, cellPadPx, defaultTextArgb)
                 }
             }
         }
 
+        val selectionAccent = palette.excel
         if (selectedDisplayRow >= 0 && rangeBottomRow >= firstRow && rangeTopRow <= lastRow && rangeRightCol >= firstCol && rangeLeftCol <= lastCol) {
             val left = headerWidth + geometry.colLefts[rangeLeftCol] - sx
             val top = headerHeight + geometry.rowTops[rangeTopRow] - sy
@@ -923,13 +932,13 @@ private fun SheetGrid(
             val bottom = headerHeight + geometry.rowTops[rangeBottomRow + 1] - sy
             if (rangeTopRow != rangeBottomRow || rangeLeftCol != rangeRightCol) {
                 drawRect(
-                    color = palette.primary.copy(alpha = 0.16f),
+                    color = selectionAccent.copy(alpha = 0.14f),
                     topLeft = Offset(left, top),
                     size = Size(right - left, bottom - top),
                 )
             }
             drawRect(
-                color = palette.primary,
+                color = selectionAccent,
                 topLeft = Offset(left, top),
                 size = Size(right - left, bottom - top),
                 style = Stroke(2.dp.toPx()),
@@ -937,8 +946,8 @@ private fun SheetGrid(
         }
 
         // Frozen row/column headers.
-        drawRect(palette.chrome, Offset(0f, 0f), Size(size.width, headerHeight))
-        drawRect(palette.chrome, Offset(0f, 0f), Size(headerWidth, size.height))
+        drawRect(palette.cardMuted, Offset(0f, 0f), Size(size.width, headerHeight))
+        drawRect(palette.cardMuted, Offset(0f, 0f), Size(headerWidth, size.height))
         drawLine(palette.divider, Offset(0f, headerHeight), Offset(size.width, headerHeight), borderStroke)
         drawLine(palette.divider, Offset(headerWidth, 0f), Offset(headerWidth, size.height), borderStroke)
 
@@ -946,7 +955,7 @@ private fun SheetGrid(
         cellPaint.textSize = 11.sp.toPx()
         cellPaint.typeface = typefaces.header
         val headerNormalArgb = palette.textSecondary.toArgb()
-        val headerSelectedArgb = palette.onPrimarySoft.toArgb()
+        val headerSelectedArgb = selectionAccent.toArgb()
         val metrics = cellPaint.fontMetrics
         val centerOffset = -(metrics.descent + metrics.ascent) / 2f
         val textOffset = headerHeight / 2f + centerOffset
@@ -954,7 +963,7 @@ private fun SheetGrid(
             val left = headerWidth + geometry.colLefts[c] - sx
             val width = geometry.colWidths[c]
             val inRange = c in rangeLeftCol..rangeRightCol
-            if (inRange) drawRect(palette.primarySoft, Offset(left, 0f), Size(width, headerHeight))
+            if (inRange) drawRect(selectionAccent.copy(alpha = 0.12f), Offset(left, 0f), Size(width, headerHeight))
             drawLine(palette.divider, Offset(left, 0f), Offset(left, headerHeight), gridStroke)
             cellPaint.color = if (inRange) headerSelectedArgb else headerNormalArgb
             native.drawText(sheetColumnLabel(c), left + width / 2f, textOffset, cellPaint)
@@ -964,17 +973,13 @@ private fun SheetGrid(
             val top = headerHeight + geometry.rowTops[r] - sy
             val height = geometry.rowHeights[r]
             val inRange = r in rangeTopRow..rangeBottomRow
-            if (inRange) drawRect(palette.primarySoft, Offset(0f, top), Size(headerWidth, height))
+            if (inRange) drawRect(selectionAccent.copy(alpha = 0.12f), Offset(0f, top), Size(headerWidth, height))
             drawLine(palette.divider, Offset(0f, top + height), Offset(headerWidth, top + height), gridStroke)
             cellPaint.color = if (inRange) headerSelectedArgb else headerNormalArgb
             native.drawText((actualRow + 1).toString(), headerWidth / 2f, top + height / 2f + centerOffset, cellPaint)
         }
     }
 }
-
-private val SheetBodyBgColor = Color(0xFFFDFBF6)
-private val SheetGridColor = Color(0xFFECE4D6)
-private val SheetBorderColor = Color(0xFFC9BFAE)
 
 private class SheetTypefaces(
     val normal: Typeface,
@@ -1031,8 +1036,9 @@ private fun DrawScope.drawSheetCellText(
     width: Float,
     height: Float,
     pad: Float,
+    defaultTextColor: Int,
 ) {
-    paint.color = cell.textColor ?: 0xFF171A18.toInt()
+    paint.color = cell.textColor ?: defaultTextColor
     val textPx = (cell.fontSize.coerceIn(6f, 40f) * 1.333f).sp.toPx()
     paint.textSize = textPx
     paint.typeface = when {

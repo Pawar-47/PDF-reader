@@ -36,6 +36,7 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.Add
+import androidx.compose.material.icons.rounded.Check
 import androidx.compose.material.icons.rounded.Delete
 import androidx.compose.material.icons.rounded.Edit
 import androidx.compose.material.icons.rounded.FormatAlignCenter
@@ -45,6 +46,7 @@ import androidx.compose.material.icons.rounded.FormatBold
 import androidx.compose.material.icons.rounded.FormatItalic
 import androidx.compose.material.icons.rounded.FormatListBulleted
 import androidx.compose.material.icons.rounded.FormatListNumbered
+import androidx.compose.material.icons.rounded.FormatStrikethrough
 import androidx.compose.material.icons.rounded.FormatUnderlined
 import androidx.compose.material.icons.rounded.Photo
 import androidx.compose.material.icons.rounded.Info
@@ -219,10 +221,12 @@ fun WordScreen(
         dirty = vm.dirty,
         snackbarHostState = snackbar,
         topActions = {
-            if (vm.dirty) {
-                IconButton(onClick = saveLocal, enabled = !saving) {
-                    Icon(Icons.Rounded.Save, contentDescription = "Save Word edits", tint = LucidTheme.palette.primary)
-                }
+            IconButton(onClick = saveLocal, enabled = snapshot != null && !saving && vm.dirty) {
+                Icon(
+                    imageVector = Icons.Rounded.Check,
+                    contentDescription = "Save Word edits",
+                    tint = if (vm.dirty) LucidTheme.palette.primary else LucidTheme.palette.textSecondary,
+                )
             }
             Box {
                 IconButton(onClick = { menuOpen = true }, enabled = snapshot != null) {
@@ -331,9 +335,7 @@ fun WordScreen(
                         } as? WordBlock.Paragraph
                     }
                     Column(
-                        modifier = Modifier
-                            .fillMaxSize()
-                            .background(LucidTheme.palette.background),
+                        modifier = Modifier.fillMaxSize(),
                         horizontalAlignment = Alignment.CenterHorizontally,
                     ) {
                         WordFormatBar(
@@ -343,9 +345,13 @@ fun WordScreen(
                         LazyColumn(
                             modifier = Modifier
                                 .weight(1f)
-                                .widthIn(max = 720.dp)
-                                .fillMaxWidth(),
-                            contentPadding = PaddingValues(horizontal = LucidSpace.page, vertical = LucidSpace.lg),
+                                .widthIn(max = 760.dp)
+                                .fillMaxWidth()
+                                .padding(horizontal = LucidSpace.md, vertical = LucidSpace.sm)
+                                .clip(MaterialTheme.shapes.medium)
+                                .background(LucidTheme.palette.card)
+                                .border(1.dp, LucidTheme.palette.divider, MaterialTheme.shapes.medium),
+                            contentPadding = PaddingValues(horizontal = LucidSpace.lg, vertical = LucidSpace.lg),
                             verticalArrangement = Arrangement.spacedBy(LucidSpace.sm),
                         ) {
                             item(key = "word-hint") {
@@ -579,12 +585,12 @@ private fun WordParagraphView(
 ) {
     val palette = LucidTheme.palette
     val baseSize = when (block.heading) {
-        1 -> 24f
-        2 -> 20f
+        1 -> 26f
+        2 -> 21f
         3 -> 18f
         else -> 16f
     }
-    val lineHeight = baseSize * 1.45f
+    val lineHeight = baseSize * 1.42f
     val align = when (block.alignment) {
         WordAlign.LEFT -> TextAlign.Start
         WordAlign.CENTER -> TextAlign.Center
@@ -594,7 +600,11 @@ private fun WordParagraphView(
     val textStyle = MaterialTheme.typography.bodyLarge.copy(
         fontSize = baseSize.sp,
         lineHeight = lineHeight.sp,
-        fontWeight = if (block.heading > 0 || block.boldSummary()) FontWeight.SemiBold else FontWeight.Normal,
+        fontWeight = when {
+            block.heading > 0 -> FontWeight.Bold
+            block.boldSummary() -> FontWeight.SemiBold
+            else -> FontWeight.Normal
+        },
     )
     val annotated = remember(block.text, block.runs, block.heading, listLabel, palette.text, palette.primary) {
         buildAnnotatedString {
@@ -722,6 +732,7 @@ private fun WordTableBlockView(
                         modifier = Modifier
                             .weight(1f)
                             .fillMaxHeight()
+                            .background(if (rowIndex == 0) palette.cardMuted else Color.Transparent)
                             .border(BorderStroke(0.5.dp, palette.divider))
                             .clickable { onCellClick(rowIndex, colIndex, text) }
                             .padding(LucidSpace.sm)
@@ -1180,8 +1191,18 @@ private fun WordFormatBar(
         onApply(block.target, block.text, change(style()))
     }
 
-    Surface(color = palette.chrome, modifier = Modifier.fillMaxWidth()) {
-        Column {
+    Box(
+        modifier = Modifier
+            .fillMaxWidth()
+            .padding(horizontal = LucidSpace.md, vertical = LucidSpace.sm),
+        contentAlignment = Alignment.Center,
+    ) {
+        LucidCard(
+            shape = MaterialTheme.shapes.large,
+            modifier = Modifier
+                .widthIn(max = 720.dp)
+                .fillMaxWidth(),
+        ) {
             Row(
                 modifier = Modifier
                     .fillMaxWidth()
@@ -1193,6 +1214,7 @@ private fun WordFormatBar(
                 WordFormatButton(Icons.Rounded.FormatBold, "Bold", allBold) { apply { it.copy(bold = !it.bold) } }
                 WordFormatButton(Icons.Rounded.FormatItalic, "Italic", allItalic) { apply { it.copy(italic = !it.italic) } }
                 WordFormatButton(Icons.Rounded.FormatUnderlined, "Underline", allUnderline) { apply { it.copy(underline = !it.underline) } }
+                WordFormatButton(Icons.Rounded.FormatStrikethrough, "Strikethrough", runs.isNotEmpty() && runs.all { it.strike }) { apply { it.copy(strike = !it.strike) } }
                 WordFormatButton(Icons.Rounded.FormatAlignLeft, "Align left", block.alignment == WordAlign.LEFT) { apply { it.copy(alignment = WordAlign.LEFT) } }
                 WordFormatButton(Icons.Rounded.FormatAlignCenter, "Align centre", block.alignment == WordAlign.CENTER) { apply { it.copy(alignment = WordAlign.CENTER) } }
                 WordFormatButton(Icons.Rounded.FormatAlignRight, "Align right", block.alignment == WordAlign.RIGHT) { apply { it.copy(alignment = WordAlign.RIGHT) } }
@@ -1203,12 +1225,6 @@ private fun WordFormatBar(
                     apply { it.copy(list = if (block.list == WordListStyle.NUMBERED) WordListStyle.NONE else WordListStyle.NUMBERED) }
                 }
             }
-            Box(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .height(1.dp)
-                    .background(palette.divider),
-            )
         }
     }
 }
@@ -1231,7 +1247,7 @@ private fun WordFormatButton(
             Icon(
                 icon,
                 contentDescription = label,
-                tint = if (active) palette.onPrimarySoft else palette.text,
+                tint = if (active) palette.primary else palette.textSecondary,
                 modifier = Modifier.size(21.dp),
             )
         }

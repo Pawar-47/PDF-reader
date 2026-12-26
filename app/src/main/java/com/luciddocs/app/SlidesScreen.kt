@@ -24,6 +24,7 @@ import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.aspectRatio
+import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
@@ -35,7 +36,6 @@ import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.lazy.LazyColumn
-import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.pager.HorizontalPager
 import androidx.compose.foundation.pager.rememberPagerState
@@ -46,6 +46,7 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.Add
 import androidx.compose.material.icons.rounded.ArrowDownward
 import androidx.compose.material.icons.rounded.ArrowUpward
+import androidx.compose.material.icons.rounded.Check
 import androidx.compose.material.icons.rounded.ChevronLeft
 import androidx.compose.material.icons.rounded.ChevronRight
 import androidx.compose.material.icons.rounded.Close
@@ -58,6 +59,7 @@ import androidx.compose.material.icons.rounded.PlayArrow
 import androidx.compose.material.icons.rounded.Save
 import androidx.compose.material.icons.rounded.Share
 import androidx.compose.material.icons.rounded.Slideshow
+import androidx.compose.material.icons.rounded.StickyNote2
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.CircularProgressIndicator
@@ -231,8 +233,18 @@ fun SlidesScreen(
         dirty = vm.dirty,
         snackbarHostState = snackbar,
         topActions = {
-            IconButton(onClick = { io.share(doc.name) }, enabled = deck != null) {
-                Icon(Icons.Rounded.Share, contentDescription = "Share presentation", tint = LucidTheme.palette.text)
+            IconButton(
+                onClick = { if (slideCount > 0) presenting = true },
+                enabled = deck != null && slideCount > 0,
+            ) {
+                Icon(Icons.Rounded.PlayArrow, contentDescription = "Present slideshow", tint = LucidTheme.palette.primary)
+            }
+            IconButton(onClick = saveLocal, enabled = deck != null && !saving && vm.dirty) {
+                Icon(
+                    imageVector = Icons.Rounded.Check,
+                    contentDescription = "Save presentation edits",
+                    tint = if (vm.dirty) LucidTheme.palette.primary else LucidTheme.palette.textSecondary,
+                )
             }
             Box {
                 IconButton(onClick = { menuOpen = true }, enabled = deck != null) {
@@ -275,20 +287,14 @@ fun SlidesScreen(
             if (deck != null) {
                 BottomActionBar {
                     BottomActionButton("Slides", Icons.Rounded.Slideshow, { showSlides = true }, Modifier.weight(1f))
-                    BottomActionButton("Add", Icons.Rounded.Add, { showInsert = true }, Modifier.weight(1f))
+                    BottomActionButton("Insert", Icons.Rounded.Add, { showInsert = true }, Modifier.weight(1f))
+                    BottomActionButton("Notes", Icons.Rounded.StickyNote2, { showNotesSheet = true }, Modifier.weight(1f))
                     BottomActionButton(
                         label = "Present",
                         icon = Icons.Rounded.PlayArrow,
                         onClick = { if (slideCount > 0) presenting = true },
                         enabled = slideCount > 0,
-                        modifier = Modifier.weight(1f),
-                    )
-                    BottomActionButton(
-                        label = if (saving) "Saving" else "Save",
-                        icon = Icons.Rounded.Save,
-                        onClick = saveLocal,
-                        enabled = !saving,
-                        selected = vm.dirty,
+                        selected = presenting,
                         modifier = Modifier.weight(1f),
                     )
                 }
@@ -327,54 +333,8 @@ fun SlidesScreen(
                     onAction = { vm.addSlide(message) },
                 )
                 else -> {
-                    Column(Modifier.fillMaxSize()) {
-                        Box(
-                            modifier = Modifier
-                                .weight(1f)
-                                .fillMaxWidth(),
-                        ) {
-                            HorizontalPager(
-                                state = pagerState,
-                                userScrollEnabled = editing == null,
-                                modifier = Modifier.fillMaxSize(),
-                            ) { pageIndex ->
-                                val slide = deck.slides.getOrNull(pageIndex)
-                                if (slide != null) {
-                                    SlideStage(
-                                        deck = deck,
-                                        slide = slide,
-                                        revision = vm.revision,
-                                        decodeImage = vm::decodeImage,
-                                        selectedShapeIndex = editing?.takeIf { it.first == pageIndex }?.second?.shapeIndex,
-                                        onShapeTap = { shape ->
-                                            if (shape.hasText) {
-                                                editing = pageIndex to shape
-                                            } else {
-                                                message("Tap a text box to edit its text. Use Insert to add text, shapes or pictures.")
-                                            }
-                                        },
-                                        modifier = Modifier
-                                            .fillMaxSize()
-                                            .padding(LucidSpace.md),
-                                    )
-                                }
-                            }
-                            Surface(
-                                shape = CircleShape,
-                                color = LucidTheme.palette.chrome.copy(alpha = 0.94f),
-                                modifier = Modifier
-                                    .align(Alignment.BottomCenter)
-                                    .padding(bottom = LucidSpace.sm),
-                            ) {
-                                Text(
-                                    "${currentPage + 1} / $slideCount · tap a text box to edit",
-                                    style = MaterialTheme.typography.labelSmall,
-                                    color = LucidTheme.palette.text,
-                                    modifier = Modifier.padding(horizontal = LucidSpace.md, vertical = 6.dp),
-                                )
-                            }
-                        }
-                        SlideThumbnailStrip(
+                    Row(Modifier.fillMaxSize()) {
+                        SlideThumbnailRail(
                             deck = deck,
                             currentPage = currentPage,
                             revision = vm.revision,
@@ -385,8 +345,71 @@ fun SlidesScreen(
                                 }
                             },
                             onMove = { from, to -> vm.moveSlide(from, to, message) },
-                            modifier = Modifier.fillMaxWidth(),
+                            modifier = Modifier
+                                .width(90.dp)
+                                .fillMaxHeight()
+                                .padding(start = 10.dp, top = 10.dp, bottom = 8.dp),
                         )
+                        Column(
+                            modifier = Modifier
+                                .weight(1f)
+                                .fillMaxHeight(),
+                        ) {
+                            Box(
+                                modifier = Modifier
+                                    .weight(1f)
+                                    .fillMaxWidth(),
+                            ) {
+                                HorizontalPager(
+                                    state = pagerState,
+                                    userScrollEnabled = editing == null,
+                                    modifier = Modifier.fillMaxSize(),
+                                ) { pageIndex ->
+                                    val slide = deck.slides.getOrNull(pageIndex)
+                                    if (slide != null) {
+                                        SlideStage(
+                                            deck = deck,
+                                            slide = slide,
+                                            revision = vm.revision,
+                                            decodeImage = vm::decodeImage,
+                                            selectedShapeIndex = editing?.takeIf { it.first == pageIndex }?.second?.shapeIndex,
+                                            onShapeTap = { shape ->
+                                                if (shape.hasText) {
+                                                    editing = pageIndex to shape
+                                                } else {
+                                                    message("Tap a text box to edit its text. Use Insert to add text, shapes or pictures.")
+                                                }
+                                            },
+                                            modifier = Modifier
+                                                .fillMaxSize()
+                                                .padding(LucidSpace.md),
+                                        )
+                                    }
+                                }
+                                Surface(
+                                    shape = CircleShape,
+                                    color = Color(0xCC0F172A),
+                                    modifier = Modifier
+                                        .align(Alignment.BottomCenter)
+                                        .padding(bottom = LucidSpace.sm),
+                                ) {
+                                    Text(
+                                        "${currentPage + 1} / $slideCount \u00B7 tap a text box to edit",
+                                        style = MaterialTheme.typography.labelSmall,
+                                        color = Color.White,
+                                        modifier = Modifier.padding(horizontal = LucidSpace.md, vertical = 6.dp),
+                                    )
+                                }
+                            }
+                            SpeakerNotesPreview(
+                                slideNumber = currentPage + 1,
+                                notes = deck.slides.getOrNull(currentPage)?.notes.orEmpty(),
+                                onClick = { showNotesSheet = true },
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .padding(horizontal = LucidSpace.md, vertical = LucidSpace.sm),
+                            )
+                        }
                     }
                 }
             }
@@ -586,6 +609,7 @@ private fun SlideCanvas(
     modifier: Modifier = Modifier,
 ) {
     val textMeasurer = rememberTextMeasurer()
+    val palette = LucidTheme.palette
     Box(modifier) {
         Canvas(Modifier.matchParentSize()) {
             val pxPerPt = size.width / deck.widthPt.coerceAtLeast(1f)
@@ -649,7 +673,7 @@ private fun SlideCanvas(
                     val width = shape.w * pxPerPt
                     val height = shape.h * pxPerPt
                     drawRect(
-                        color = Color(0xFFE3A94A),
+                        color = palette.primary,
                         topLeft = Offset(left, top),
                         size = Size(width, height),
                         style = Stroke(2.dp.toPx()),
@@ -1188,7 +1212,7 @@ private fun SlideThumbnail(
 }
 
 @Composable
-private fun SlideThumbnailStrip(
+private fun SlideThumbnailRail(
     deck: SlideDeck,
     currentPage: Int,
     revision: Int,
@@ -1200,23 +1224,28 @@ private fun SlideThumbnailStrip(
     val palette = LucidTheme.palette
     val density = LocalDensity.current
     val aspect = (deck.widthPt / deck.heightPt.coerceAtLeast(1f)).coerceIn(0.2f, 5f)
-    val thumbWidth = 100.dp
-    val thumbHeight = (thumbWidth.value / aspect).coerceIn(46f, 126f).dp
-    val slotPx = with(density) { (thumbWidth + LucidSpace.xs).toPx() }
-    Surface(color = palette.chrome, modifier = modifier) {
-        LazyRow(
-            contentPadding = PaddingValues(horizontal = LucidSpace.sm, vertical = LucidSpace.xs),
-            horizontalArrangement = Arrangement.spacedBy(LucidSpace.xs),
+    val thumbWidth = 62.dp
+    val thumbHeight = (thumbWidth.value / aspect).coerceIn(34f, 92f).dp
+    val slotPx = with(density) { (thumbHeight + LucidSpace.sm).toPx() }
+    LucidCard(
+        shape = MaterialTheme.shapes.large,
+        modifier = modifier,
+    ) {
+        LazyColumn(
+            modifier = Modifier.fillMaxSize(),
+            contentPadding = PaddingValues(horizontal = 4.dp, vertical = LucidSpace.sm),
+            verticalArrangement = Arrangement.spacedBy(LucidSpace.sm),
         ) {
             items(deck.slides.size, key = { "thumb-$it" }) { index ->
                 val slide = deck.slides[index]
+                val selected = index == currentPage
                 var dragOffset by remember(index, slide.index) { mutableFloatStateOf(0f) }
-                Column(
-                    horizontalAlignment = Alignment.CenterHorizontally,
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
                     modifier = Modifier
-                        .width(thumbWidth)
-                        .graphicsLayer { translationX = dragOffset }
-                        .pointerInput(index, deck.slides.size) {
+                        .fillMaxWidth()
+                        .graphicsLayer { translationY = dragOffset }
+                        .pointerInput(index, deck.slides.size, slotPx) {
                             detectDragGesturesAfterLongPress(
                                 onDragEnd = {
                                     val steps = (dragOffset / slotPx).roundToInt()
@@ -1227,7 +1256,7 @@ private fun SlideThumbnailStrip(
                                 onDragCancel = { dragOffset = 0f },
                                 onDrag = { change, amount ->
                                     change.consume()
-                                    dragOffset += amount.x
+                                    dragOffset += amount.y
                                 },
                             )
                         }
@@ -1236,8 +1265,15 @@ private fun SlideThumbnailStrip(
                             contentDescription = "Slide ${index + 1}" +
                                 (if (slide.notes.isNotBlank()) ", has speaker notes" else "") +
                                 ". Tap to open, long press and drag to reorder."
-                        },
+                        }
+                        .padding(horizontal = 2.dp),
                 ) {
+                    Text(
+                        text = "${index + 1}",
+                        style = MaterialTheme.typography.labelSmall,
+                        color = if (selected) palette.primary else palette.textSecondary,
+                        modifier = Modifier.width(14.dp),
+                    )
                     SlideThumbnail(
                         deck = deck,
                         slide = slide,
@@ -1248,20 +1284,55 @@ private fun SlideThumbnailStrip(
                             .height(thumbHeight)
                             .border(
                                 BorderStroke(
-                                    if (index == currentPage) 2.dp else 1.dp,
-                                    if (index == currentPage) palette.primary else palette.divider,
+                                    if (selected) 2.dp else 1.dp,
+                                    if (selected) palette.primary else palette.divider,
                                 ),
                                 MaterialTheme.shapes.small,
                             ),
                     )
-                    Text(
-                        if (slide.notes.isBlank()) "${index + 1}" else "${index + 1} · notes",
-                        style = MaterialTheme.typography.labelSmall,
-                        color = if (index == currentPage) palette.primary else palette.textSecondary,
-                        maxLines = 1,
-                    )
                 }
             }
+        }
+    }
+}
+
+@Composable
+private fun SpeakerNotesPreview(
+    slideNumber: Int,
+    notes: String,
+    onClick: () -> Unit,
+    modifier: Modifier = Modifier,
+) {
+    val palette = LucidTheme.palette
+    LucidCard(
+        onClick = onClick,
+        modifier = modifier,
+    ) {
+        Column(Modifier.padding(horizontal = LucidSpace.md, vertical = LucidSpace.sm)) {
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.SpaceBetween,
+            ) {
+                Text(
+                    "Speaker Notes",
+                    style = MaterialTheme.typography.titleSmall,
+                    color = palette.text,
+                )
+                Text(
+                    "Slide $slideNumber \u00B7 Tap to edit",
+                    style = MaterialTheme.typography.labelSmall,
+                    color = palette.primary,
+                )
+            }
+            Spacer(Modifier.height(2.dp))
+            Text(
+                text = notes.ifBlank { "No speaker notes for this slide. Tap to add." },
+                style = MaterialTheme.typography.bodySmall,
+                color = if (notes.isBlank()) palette.textSecondary else palette.text,
+                maxLines = 3,
+                overflow = TextOverflow.Ellipsis,
+            )
         }
     }
 }

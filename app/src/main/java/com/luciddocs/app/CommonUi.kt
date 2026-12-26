@@ -4,16 +4,20 @@ import android.text.format.DateUtils
 import androidx.activity.compose.BackHandler
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
+import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.IntrinsicSize
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.RowScope
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
@@ -25,7 +29,9 @@ import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.text.BasicTextField
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.rounded.Add
 import androidx.compose.material.icons.rounded.ArrowBack
 import androidx.compose.material.icons.rounded.Description
 import androidx.compose.material.icons.rounded.Favorite
@@ -62,7 +68,10 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.Shape
+import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.painterResource
@@ -75,10 +84,14 @@ import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
+import java.text.SimpleDateFormat
+import java.util.Calendar
+import java.util.Date
 import java.util.Locale
 import java.util.concurrent.TimeUnit
 
@@ -121,34 +134,65 @@ fun DocumentThumb(
     )
 }
 
-/** Elevated surface used for every card: white tile, soft warm shadow, rounded corners. */
+@Composable
+private fun glassCardModifier(
+    modifier: Modifier,
+    shape: Shape,
+    highlighted: Boolean,
+    color: Color,
+): Modifier {
+    val palette = LucidTheme.palette
+    val fill = when {
+        color != palette.card -> Brush.verticalGradient(listOf(color, color))
+        highlighted -> Brush.verticalGradient(
+            listOf(
+                palette.primary.copy(alpha = 0.30f),
+                palette.primary.copy(alpha = 0.14f),
+                palette.card.copy(alpha = 0.88f),
+            ),
+        )
+        else -> Brush.verticalGradient(
+            listOf(palette.glassFillTop, palette.glassFillMid, palette.glassFillBottom),
+        )
+    }
+    val borderBrush = if (highlighted) {
+        Brush.linearGradient(listOf(palette.primary.copy(alpha = 0.78f), palette.glassBorderEnd))
+    } else {
+        Brush.linearGradient(
+            listOf(palette.glassBorderStart, palette.glassBorderMid, palette.glassBorderEnd),
+        )
+    }
+    return modifier
+        .clip(shape)
+        .background(fill, shape)
+        .background(
+            Brush.verticalGradient(
+                0f to palette.glassSheen,
+                0.35f to Color.Transparent,
+                1f to Color.Transparent,
+            ),
+            shape,
+        )
+        .border(LucidSpace.glassBorder, borderBrush, shape)
+}
+
+/** Frosted glass surface used for every card: translucent fill, top sheen, hairline border. */
 @Composable
 fun LucidCard(
     modifier: Modifier = Modifier,
     onClick: (() -> Unit)? = null,
     color: Color = LucidTheme.palette.card,
-    shape: androidx.compose.ui.graphics.Shape = MaterialTheme.shapes.medium,
+    shape: Shape = MaterialTheme.shapes.medium,
+    highlighted: Boolean = false,
     content: @Composable () -> Unit,
 ) {
+    val glass = glassCardModifier(modifier, shape, highlighted, color)
     if (onClick != null) {
-        Surface(
-            onClick = onClick,
-            modifier = modifier,
-            shape = shape,
-            color = color,
-            tonalElevation = 0.dp,
-            shadowElevation = 1.dp,
-            content = content,
-        )
+        Box(
+            modifier = glass.clickable(onClick = onClick),
+        ) { content() }
     } else {
-        Surface(
-            modifier = modifier,
-            shape = shape,
-            color = color,
-            tonalElevation = 0.dp,
-            shadowElevation = 1.dp,
-            content = content,
-        )
+        Box(modifier = glass) { content() }
     }
 }
 
@@ -183,6 +227,7 @@ fun SectionHeader(
     actionLabel: String? = null,
     onAction: (() -> Unit)? = null,
 ) {
+    val palette = LucidTheme.palette
     Row(
         modifier = modifier.fillMaxWidth(),
         verticalAlignment = Alignment.CenterVertically,
@@ -191,12 +236,28 @@ fun SectionHeader(
         Text(
             text = title,
             style = MaterialTheme.typography.titleLarge,
-            color = LucidTheme.palette.text,
+            color = palette.text,
             modifier = Modifier.semantics { heading() },
         )
         if (actionLabel != null && onAction != null) {
-            TextButton(onClick = onAction) {
-                Text(actionLabel, style = MaterialTheme.typography.labelLarge, color = LucidTheme.palette.primary)
+            Surface(
+                onClick = onAction,
+                shape = CircleShape,
+                color = Color.Transparent,
+                contentColor = palette.primary,
+            ) {
+                Row(
+                    modifier = Modifier
+                        .heightIn(min = 40.dp)
+                        .padding(horizontal = 8.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    Text(
+                        text = actionLabel,
+                        style = MaterialTheme.typography.labelLarge,
+                        color = palette.primary,
+                    )
+                }
             }
         }
     }
@@ -214,53 +275,69 @@ fun DocumentCard(
     val palette = LucidTheme.palette
     LucidCard(
         onClick = onClick,
-        modifier = modifier
-            .fillMaxWidth()
-            .height(LucidSpace.rowHeight),
+        modifier = modifier.fillMaxWidth(),
     ) {
         Row(
             modifier = Modifier
-                .fillMaxSize()
-                .padding(start = LucidSpace.md, end = LucidSpace.xs),
+                .fillMaxWidth()
+                .height(IntrinsicSize.Min),
             verticalAlignment = Alignment.CenterVertically,
         ) {
-            DocumentThumb(doc.kind, size = LucidSpace.badge)
-            Spacer(Modifier.width(LucidSpace.md))
-            Column(Modifier.weight(1f)) {
-                Text(
-                    text = doc.name,
-                    style = MaterialTheme.typography.titleMedium,
-                    color = palette.text,
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis,
-                )
-                Spacer(Modifier.height(LucidSpace.xxs))
-                Text(
-                    text = "${formatBytes(doc.size)} · ${formatRelative(doc.lastOpened)}",
-                    style = MaterialTheme.typography.bodySmall,
-                    color = palette.textSecondary,
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis,
-                )
-            }
-            if (showFavourite && onFavourite != null) {
-                IconButton(onClick = onFavourite) {
-                    Icon(
-                        imageVector = if (doc.favourite) Icons.Rounded.Favorite else Icons.Rounded.FavoriteBorder,
-                        contentDescription = if (doc.favourite) "Remove ${doc.name} from favourites" else "Add ${doc.name} to favourites",
-                        tint = if (doc.favourite) palette.primary else palette.textTertiary,
-                        modifier = Modifier.size(21.dp),
+            Box(
+                modifier = Modifier
+                    .width(4.dp)
+                    .fillMaxHeight()
+                    .background(kindColor(doc.kind)),
+            )
+            Row(
+                modifier = Modifier
+                    .weight(1f)
+                    .heightIn(min = LucidSpace.rowHeight)
+                    .padding(start = LucidSpace.md, end = LucidSpace.xs, top = LucidSpace.sm, bottom = LucidSpace.sm),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                DocumentThumb(doc.kind, size = LucidSpace.badge)
+                Spacer(Modifier.width(LucidSpace.md))
+                Column(
+                    modifier = Modifier
+                        .weight(1f)
+                        .semantics(mergeDescendants = true) {},
+                ) {
+                    Text(
+                        text = doc.name,
+                        style = MaterialTheme.typography.titleMedium,
+                        color = palette.text,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                    )
+                    Spacer(Modifier.height(LucidSpace.xxs))
+                    Text(
+                        text = documentMeta(doc.lastOpened, doc.size),
+                        style = MaterialTheme.typography.bodySmall,
+                        color = palette.textSecondary,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
                     )
                 }
-            }
-            if (onMore != null) {
-                IconButton(onClick = onMore) {
-                    Icon(
-                        imageVector = Icons.Rounded.MoreVert,
-                        contentDescription = "More actions for ${doc.name}",
-                        tint = palette.textSecondary,
-                        modifier = Modifier.size(21.dp),
-                    )
+                if (showFavourite && onFavourite != null) {
+                    IconButton(onClick = onFavourite) {
+                        Icon(
+                            imageVector = if (doc.favourite) Icons.Rounded.Favorite else Icons.Rounded.FavoriteBorder,
+                            contentDescription = if (doc.favourite) "Remove ${doc.name} from favourites" else "Add ${doc.name} to favourites",
+                            tint = if (doc.favourite) palette.primary else palette.textTertiary,
+                            modifier = Modifier.size(20.dp),
+                        )
+                    }
+                }
+                if (onMore != null) {
+                    IconButton(onClick = onMore) {
+                        Icon(
+                            imageVector = Icons.Rounded.MoreVert,
+                            contentDescription = "More actions for ${doc.name}",
+                            tint = palette.textSecondary,
+                            modifier = Modifier.size(21.dp),
+                        )
+                    }
                 }
             }
         }
@@ -278,13 +355,10 @@ fun LargeActionTile(
     container: Color = LucidTheme.palette.card,
 ) {
     val palette = LucidTheme.palette
-    Surface(
+    LucidCard(
         onClick = onClick,
         modifier = modifier.height(LucidSpace.tileHeight),
-        shape = MaterialTheme.shapes.medium,
         color = container,
-        tonalElevation = 0.dp,
-        shadowElevation = 1.dp,
     ) {
         Column(
             modifier = Modifier
@@ -294,12 +368,12 @@ fun LargeActionTile(
         ) {
             Box(
                 modifier = Modifier
-                    .size(38.dp)
-                    .clip(RoundedCornerShape(12.dp))
+                    .size(40.dp)
+                    .clip(RoundedCornerShape(13.dp))
                     .background(tint.copy(alpha = 0.14f)),
                 contentAlignment = Alignment.Center,
             ) {
-                Icon(icon, contentDescription = null, tint = tint, modifier = Modifier.size(20.dp))
+                Icon(icon, contentDescription = null, tint = tint, modifier = Modifier.size(21.dp))
             }
             Column {
                 Text(
@@ -423,7 +497,7 @@ fun ConfirmDialog(
             }
         },
         dismissButton = { TextButton(onClick = onDismiss) { Text("Cancel") } },
-        shape = MaterialTheme.shapes.large,
+        shape = MaterialTheme.shapes.extraLarge,
         containerColor = LucidTheme.palette.card,
     )
 }
@@ -468,7 +542,7 @@ fun TextPromptDialog(
             ) { Text(confirmLabel) }
         },
         dismissButton = { TextButton(onClick = onDismiss) { Text("Cancel") } },
-        shape = MaterialTheme.shapes.large,
+        shape = MaterialTheme.shapes.extraLarge,
         containerColor = LucidTheme.palette.card,
     )
 }
@@ -485,16 +559,23 @@ fun LucidChoiceChip(
         onClick = onClick,
         modifier = modifier
             .minimumInteractiveComponentSize()
-            .height(40.dp),
+            .heightIn(min = 38.dp),
         shape = CircleShape,
         color = if (selected) palette.primary else palette.cardMuted,
         contentColor = if (selected) palette.onPrimary else palette.textSecondary,
+        border = if (selected) null else BorderStroke(1.dp, palette.divider),
     ) {
         Box(
-            modifier = Modifier.padding(horizontal = LucidSpace.lg),
+            modifier = Modifier.padding(horizontal = LucidSpace.lg, vertical = LucidSpace.sm),
             contentAlignment = Alignment.Center,
         ) {
-            Text(label, style = MaterialTheme.typography.labelLarge, maxLines = 1, overflow = TextOverflow.Ellipsis)
+            Text(
+                label,
+                style = MaterialTheme.typography.labelLarge,
+                color = if (selected) palette.onPrimary else palette.textSecondary,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+            )
         }
     }
 }
@@ -508,26 +589,210 @@ fun LucidSearchField(
     trailing: @Composable (() -> Unit)? = null,
 ) {
     val palette = LucidTheme.palette
-    OutlinedTextField(
+    BasicTextField(
         value = value,
         onValueChange = onValueChange,
-        placeholder = { Text(placeholder, style = MaterialTheme.typography.bodyMedium, color = palette.textTertiary) },
         singleLine = true,
-        shape = RoundedCornerShape(16.dp),
-        leadingIcon = { Icon(Icons.Rounded.Search, contentDescription = null, tint = palette.textTertiary, modifier = Modifier.size(20.dp)) },
-        trailingIcon = trailing,
-        textStyle = MaterialTheme.typography.bodyMedium,
-        colors = OutlinedTextFieldDefaults.colors(
-            focusedContainerColor = palette.card,
-            unfocusedContainerColor = palette.card,
-            focusedBorderColor = palette.primary,
-            unfocusedBorderColor = Color.Transparent,
-            cursorColor = palette.primary,
-            focusedTextColor = palette.text,
-            unfocusedTextColor = palette.text,
-        ),
-        modifier = modifier.fillMaxWidth(),
+        textStyle = MaterialTheme.typography.bodyMedium.copy(color = palette.text),
+        cursorBrush = SolidColor(palette.primary),
+        modifier = modifier
+            .fillMaxWidth()
+            .height(52.dp),
+        decorationBox = { inner ->
+            Row(
+                modifier = Modifier
+                    .fillMaxSize()
+                    .clip(CircleShape)
+                    .background(palette.cardMuted)
+                    .border(1.dp, palette.divider.copy(alpha = 0.75f), CircleShape)
+                    .padding(start = 16.dp, end = 4.dp),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                Icon(
+                    Icons.Rounded.Search,
+                    contentDescription = null,
+                    tint = palette.textSecondary,
+                    modifier = Modifier.size(20.dp),
+                )
+                Spacer(Modifier.width(10.dp))
+                Box(Modifier.weight(1f), contentAlignment = Alignment.CenterStart) {
+                    if (value.isEmpty()) {
+                        Text(
+                            text = placeholder,
+                            style = MaterialTheme.typography.bodyMedium,
+                            color = palette.textTertiary,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis,
+                        )
+                    }
+                    inner()
+                }
+                if (trailing != null) trailing()
+            }
+        },
     )
+}
+
+/** Reference blue floating action button with a soft glow. */
+@Composable
+fun LucidFab(
+    onClick: () -> Unit,
+    contentDescription: String,
+    modifier: Modifier = Modifier,
+    icon: ImageVector = Icons.Rounded.Add,
+) {
+    val palette = LucidTheme.palette
+    Surface(
+        onClick = onClick,
+        modifier = modifier.size(LucidSpace.fab),
+        shape = CircleShape,
+        color = palette.primary,
+        shadowElevation = 6.dp,
+    ) {
+        Box(
+            modifier = Modifier
+                .fillMaxSize()
+                .background(Brush.linearGradient(listOf(palette.gradientStart, palette.primary))),
+            contentAlignment = Alignment.Center,
+        ) {
+            Icon(
+                imageVector = icon,
+                contentDescription = contentDescription,
+                tint = Color.White,
+                modifier = Modifier.size(26.dp),
+            )
+        }
+    }
+}
+
+/** Document header used at the top of every action sheet. */
+@Composable
+fun SheetDocumentHeader(
+    doc: DocEntry,
+    modifier: Modifier = Modifier,
+    supporting: String? = null,
+) {
+    val palette = LucidTheme.palette
+    Row(
+        modifier = modifier
+            .fillMaxWidth()
+            .padding(bottom = LucidSpace.xs),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        DocumentThumb(doc.kind, size = LucidSpace.badgeLarge)
+        Spacer(Modifier.width(LucidSpace.md))
+        Column(Modifier.weight(1f)) {
+            Text(
+                doc.name,
+                style = MaterialTheme.typography.titleMedium,
+                color = palette.text,
+                maxLines = 2,
+                overflow = TextOverflow.Ellipsis,
+            )
+            Spacer(Modifier.height(LucidSpace.xxs))
+            Text(
+                supporting ?: "${doc.kind.title} · ${formatBytes(doc.size)}",
+                style = MaterialTheme.typography.bodySmall,
+                color = palette.textSecondary,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+            )
+        }
+    }
+}
+
+@Composable
+fun SheetSectionLabel(
+    text: String,
+    modifier: Modifier = Modifier,
+) {
+    Text(
+        text = text.uppercase(Locale.US),
+        style = MaterialTheme.typography.labelSmall.copy(letterSpacing = 0.8.sp),
+        color = LucidTheme.palette.textSecondary,
+        modifier = modifier
+            .padding(start = LucidSpace.xs, top = LucidSpace.md, bottom = LucidSpace.xs)
+            .semantics { heading() },
+    )
+}
+
+/** Reference action row: blue rounded icon, readable title, optional supporting line. */
+@Composable
+fun SheetActionRow(
+    icon: ImageVector,
+    label: String,
+    onClick: () -> Unit,
+    modifier: Modifier = Modifier,
+    supporting: String? = null,
+    destructive: Boolean = false,
+    tint: Color? = null,
+) {
+    val palette = LucidTheme.palette
+    Row(
+        modifier = modifier
+            .fillMaxWidth()
+            .heightIn(min = 52.dp)
+            .clip(MaterialTheme.shapes.small)
+            .clickable(onClick = onClick)
+            .padding(horizontal = 10.dp, vertical = LucidSpace.sm),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        Icon(
+            icon,
+            contentDescription = null,
+            tint = if (destructive) palette.error else (tint ?: palette.primary),
+            modifier = Modifier.size(21.dp),
+        )
+        Spacer(Modifier.width(14.dp))
+        Column(Modifier.weight(1f)) {
+            Text(
+                label,
+                style = MaterialTheme.typography.titleMedium.copy(fontSize = 15.sp),
+                color = if (destructive) palette.error else palette.text,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+            )
+            if (!supporting.isNullOrBlank()) {
+                Spacer(Modifier.height(LucidSpace.xxs))
+                Text(
+                    supporting,
+                    style = MaterialTheme.typography.bodySmall,
+                    color = palette.textSecondary,
+                    maxLines = 2,
+                    overflow = TextOverflow.Ellipsis,
+                )
+            }
+        }
+    }
+}
+
+@Composable
+fun SheetCancelButton(
+    onClick: () -> Unit,
+    modifier: Modifier = Modifier,
+    label: String = "Cancel",
+) {
+    val palette = LucidTheme.palette
+    Surface(
+        onClick = onClick,
+        modifier = modifier
+            .fillMaxWidth()
+            .heightIn(min = 52.dp),
+        shape = CircleShape,
+        color = palette.cardMuted,
+        contentColor = palette.primary,
+    ) {
+        Box(
+            modifier = Modifier.padding(horizontal = LucidSpace.lg, vertical = LucidSpace.md),
+            contentAlignment = Alignment.Center,
+        ) {
+            Text(
+                label,
+                style = MaterialTheme.typography.titleMedium.copy(fontSize = 15.sp),
+                color = palette.primary,
+            )
+        }
+    }
 }
 
 @Composable
@@ -558,7 +823,7 @@ fun EditorTopBar(
                 ) {
                     Text(
                         text = title,
-                        style = MaterialTheme.typography.titleMedium,
+                        style = MaterialTheme.typography.titleMedium.copy(fontSize = 17.sp),
                         color = palette.text,
                         maxLines = 1,
                         overflow = TextOverflow.Ellipsis,
@@ -579,7 +844,7 @@ fun EditorTopBar(
                 modifier = Modifier
                     .fillMaxWidth()
                     .height(1.dp)
-                    .background(palette.divider),
+                    .background(palette.divider.copy(alpha = 0.8f)),
             )
         }
     }
@@ -594,27 +859,30 @@ fun EditorScaffold(
     snackbarHostState: SnackbarHostState? = null,
     topActions: @Composable RowScope.() -> Unit = {},
     bottomBar: @Composable () -> Unit = {},
-    containerColor: Color = LucidTheme.palette.background,
+    containerColor: Color = Color.Transparent,
     content: @Composable (PaddingValues) -> Unit,
 ) {
     var askDiscard by remember { mutableStateOf(false) }
     BackHandler(enabled = dirty) { askDiscard = true }
-    Scaffold(
-        topBar = {
-            EditorTopBar(
-                title = title,
-                subtitle = subtitle,
-                onBack = { if (dirty) askDiscard = true else onBack() },
-                actions = topActions,
-            )
-        },
-        bottomBar = bottomBar,
-        snackbarHost = {
-            if (snackbarHostState != null) SnackbarHost(snackbarHostState)
-        },
-        containerColor = containerColor,
-        content = content,
-    )
+    Box(Modifier.fillMaxSize()) {
+        LucidBackdrop()
+        Scaffold(
+            topBar = {
+                EditorTopBar(
+                    title = title,
+                    subtitle = subtitle,
+                    onBack = { if (dirty) askDiscard = true else onBack() },
+                    actions = topActions,
+                )
+            },
+            bottomBar = bottomBar,
+            snackbarHost = {
+                if (snackbarHostState != null) SnackbarHost(snackbarHostState)
+            },
+            containerColor = containerColor,
+            content = content,
+        )
+    }
     if (askDiscard) {
         ConfirmDialog(
             title = "Discard changes?",
@@ -639,7 +907,7 @@ fun BottomActionBar(content: @Composable RowScope.() -> Unit) {
                 modifier = Modifier
                     .fillMaxWidth()
                     .height(1.dp)
-                    .background(palette.divider),
+                    .background(palette.divider.copy(alpha = 0.8f)),
             )
             Row(
                 modifier = Modifier
@@ -664,30 +932,35 @@ fun BottomActionButton(
     selected: Boolean = false,
 ) {
     val palette = LucidTheme.palette
+    val tint = when {
+        !enabled -> palette.textTertiary
+        selected -> palette.primary
+        else -> palette.textSecondary
+    }
     Surface(
         onClick = onClick,
         enabled = enabled,
-        modifier = modifier.height(54.dp),
-        shape = RoundedCornerShape(16.dp),
+        modifier = modifier.height(56.dp),
+        shape = MaterialTheme.shapes.small,
         color = if (selected) palette.primarySoft else Color.Transparent,
-        contentColor = if (selected) palette.onPrimarySoft else palette.textSecondary,
+        contentColor = tint,
     ) {
         Column(
-            modifier = Modifier.padding(horizontal = LucidSpace.sm, vertical = LucidSpace.xs),
+            modifier = Modifier.padding(horizontal = LucidSpace.xs, vertical = 6.dp),
             horizontalAlignment = Alignment.CenterHorizontally,
             verticalArrangement = Arrangement.Center,
         ) {
             Icon(
                 icon,
                 contentDescription = null,
-                tint = if (selected) palette.primary else palette.textSecondary,
+                tint = tint,
                 modifier = Modifier.size(LucidSpace.icon),
             )
             Spacer(Modifier.height(LucidSpace.xxs))
             Text(
                 label,
                 style = MaterialTheme.typography.labelSmall,
-                color = if (selected) palette.onPrimarySoft else palette.textSecondary,
+                color = tint,
                 maxLines = 1,
                 overflow = TextOverflow.Ellipsis,
             )
@@ -795,6 +1068,30 @@ fun formatRelative(timestamp: Long): String {
     ).toString()
 }
 
+/** Reference metadata label: "Today · 12.4 MB", "Yesterday · 3.9 MB", or a short date. */
+fun formatDocumentDate(timestamp: Long): String {
+    if (timestamp <= 0L) return "Not opened"
+    val now = Calendar.getInstance()
+    val then = Calendar.getInstance().apply { timeInMillis = timestamp }
+    if (now.get(Calendar.YEAR) == then.get(Calendar.YEAR) &&
+        now.get(Calendar.DAY_OF_YEAR) == then.get(Calendar.DAY_OF_YEAR)
+    ) {
+        return "Today"
+    }
+    val yesterday = Calendar.getInstance().apply {
+        timeInMillis = now.timeInMillis
+        add(Calendar.DAY_OF_YEAR, -1)
+    }
+    if (yesterday.get(Calendar.YEAR) == then.get(Calendar.YEAR) &&
+        yesterday.get(Calendar.DAY_OF_YEAR) == then.get(Calendar.DAY_OF_YEAR)
+    ) {
+        return "Yesterday"
+    }
+    return SimpleDateFormat("MMM d, yyyy", Locale.US).format(Date(timestamp))
+}
+
+fun documentMeta(timestamp: Long, size: Long): String =
+    "${formatDocumentDate(timestamp)} \u2022 ${formatBytes(size)}"
 
 fun pdfFileName(name: String): String {
     val base = name.substringBeforeLast('.').takeIf { it.isNotBlank() } ?: name
@@ -815,6 +1112,7 @@ fun PdfExportDialog(
     build: suspend () -> ByteArray,
 ) {
     if (!visible) return
+    val palette = LucidTheme.palette
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
     val latestBuild = rememberUpdatedState(build)
@@ -853,24 +1151,24 @@ fun PdfExportDialog(
                         CircularProgressIndicator(
                             modifier = Modifier.size(20.dp),
                             strokeWidth = 2.dp,
-                            color = LucidTheme.palette.primary,
+                            color = palette.primary,
                         )
                         Spacer(Modifier.width(LucidSpace.sm))
                         Text(
                             "Laying out the PDF on this device…",
                             style = MaterialTheme.typography.bodyMedium,
-                            color = LucidTheme.palette.textSecondary,
+                            color = palette.textSecondary,
                         )
                     }
                     error != null -> Text(
                         error ?: "The PDF could not be created.",
                         style = MaterialTheme.typography.bodyMedium,
-                        color = LucidTheme.palette.textSecondary,
+                        color = palette.textSecondary,
                     )
                     else -> Text(
                         "PDF ready (${formatBytes((pdf?.size ?: 0).toLong())}). Text is searchable, but complex layouts, images, charts and exact page breaks are approximated.",
                         style = MaterialTheme.typography.bodyMedium,
-                        color = LucidTheme.palette.textSecondary,
+                        color = palette.textSecondary,
                     )
                 }
             }
@@ -898,7 +1196,7 @@ fun PdfExportDialog(
             }
         },
         dismissButton = { TextButton(onClick = onDismiss) { Text("Close") } },
-        containerColor = LucidTheme.palette.card,
-        shape = MaterialTheme.shapes.large,
+        containerColor = palette.card,
+        shape = MaterialTheme.shapes.extraLarge,
     )
 }

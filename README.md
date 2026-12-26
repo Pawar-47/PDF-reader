@@ -1,6 +1,6 @@
 # Lucid Docs
 
-A premium, fully offline Android document reader and editor for PDF, EPUB, Word, PowerPoint and Excel files. Built with Kotlin, Jetpack Compose and Apache POI, with a warm ivory-and-gold visual identity, One UI-inspired ergonomics and original vector document artwork.
+A premium, fully offline Android document reader and editor for PDF, EPUB, Word, PowerPoint and Excel files. Built with Kotlin, Jetpack Compose and Apache POI, with a clean blue-on-pearl visual identity, frosted glass surfaces, ClearBoost-inspired atmospheric depth and original vector document artwork.
 
 The app requests **no internet permission**. Every document is parsed, rendered, edited and saved on the device. Originals are never silently overwritten.
 
@@ -37,9 +37,9 @@ Word, PowerPoint, Excel and EPUB documents can be exported to PDF on-device from
 
 ### Interface
 
-- Warm ivory canvas, gold gradient hero, white rounded cards, charcoal ink and colour-coded vector badges for each format; a separate deep-charcoal dark theme, all driven by shared colour, spacing, shape and typography tokens.
-- Home mirrors the reference layout: brand row with offline pill and theme toggle, time-of-day greeting, Open Document hero, fixed-size Quick Access tiles for the five formats, favourites rail and recent document rows. Equivalent tiles and rows share one fixed height, so text length never changes a card's size.
-- Fixed toolbars per editor: Word gains a contextual bold/italic/underline/alignment/list bar for the selected paragraph; PDF uses Annotate / Highlight / Draw / Text / More with save and search in the top bar; Sheets has an fx formula bar and share action; Slides has Add and a thumbnail strip; EPUB shows a chapter progress bar with percentage.
+- Cool pearl canvas with subtle atmospheric light folds, frosted white glass cards with hairline specular borders, deep-navy ink and one confident blue accent; colour-coded vector badges for each format; a separate obsidian-navy dark theme, all driven by shared colour, spacing, shape and typography tokens.
+- Home mirrors the reference layout: brand row with theme toggle and settings gear, pill search, mountain-lake hero banner (“Your Documents. Your Control.”), Recent Files rows with format-coloured accent stripes, Quick Access format chips for the five formats, favourites rail, blue floating action button and a floating glass bottom navigation capsule.
+- Fixed toolbars per editor: PDF uses Annotate / Highlight / Draw / Text / More with a contextual ink-colour strip and a Page Management action sheet; Word gains a floating glass bold/italic/underline/strikethrough/alignment/list bar for the selected paragraph on a page-like document surface; Sheets has an fx formula bar, Excel-green selection and save/edit top actions; Slides uses a left numbered thumbnail rail with reorder and a visible Speaker Notes card; EPUB shows a glass chapter-progress slider with a quick night/paper toggle.
 
 ## Honest compatibility notes
 
@@ -60,7 +60,7 @@ Single Android module, intentionally compact:
 
 - `MainActivity.kt` / `AppRoot.kt` – edge-to-edge Compose entry, navigation and incoming intents.
 - `Models.kt` / `LibraryStore.kt` – format detection, private working copies, recents, favourites, bookmarks and preferences.
-- `Theme.kt` / `CommonUi.kt` – design tokens, reusable components, editor scaffold and the shared safe save/share workflow.
+- `Theme.kt` / `CommonUi.kt` / `LucidArtwork.kt` – design tokens, frosted glass components, atmospheric backdrop, hero artwork, editor scaffold and the shared safe save/share workflow.
 - `MainScreens.kt` – Home, Recent, Files, Tools and Settings with compact bottom navigation and an expanded navigation rail.
 - `PdfEngine.kt` / `PdfScreen.kt` – PDFBox-Android engine and editor.
 - `EpubEngine.kt` / `EpubScreen.kt` – offline EPUB parser/editor and reader UI.
@@ -94,4 +94,4 @@ Sample DOC/PPTX/PPT/DOCX fixtures in `app/src/androidTest/assets/samples` come f
 - AndroidX / Jetpack Compose / Material 3 – Apache License 2.0.
 - Noto Sans Regular (used for embedded PDF text stamps) – SIL Open Font License 1.1, licence included at `app/src/main/assets/fonts/NotoSans-OFL.txt`.
 
-Lucid Docs is an original interface. It does not use Samsung or Apple proprietary icons, fonts, assets or branding. The app icon and brand artwork are original, drawn as vectors in `docs/icon.svg` and `app/src/main/res/drawable/ic_launcher_foreground.xml`.
+Lucid Docs is an original interface. It does not use Samsung or Apple proprietary icons, fonts, assets or branding. The app icon and brand artwork are original, drawn as vectors in `docs/icon.svg` and `app/src/main/res/drawable/ic_launcher_foreground.xml`. The visual reskin roadmap is kept in `docs/RESKIN_ROADMAP.md`.
