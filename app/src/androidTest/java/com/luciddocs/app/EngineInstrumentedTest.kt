@@ -13,7 +13,6 @@ import com.tom_roush.pdfbox.pdmodel.PDPageContentStream
 import com.tom_roush.pdfbox.pdmodel.common.PDRectangle
 import com.tom_roush.pdfbox.pdmodel.font.PDType0Font
 import com.tom_roush.pdfbox.pdmodel.graphics.image.LosslessFactory
-import com.tom_roush.pdfbox.pdmodel.graphics.state.RenderingMode
 import com.tom_roush.pdfbox.pdmodel.interactive.annotation.PDAnnotationText
 import com.tom_roush.pdfbox.pdmodel.interactive.annotation.PDAnnotationTextMarkup
 import com.tom_roush.pdfbox.text.PDFTextStripper
@@ -375,7 +374,7 @@ class EngineInstrumentedTest {
                 stream.drawImage(image, 0f, 0f, a4.width, a4.height)
                 stream.beginText()
                 stream.setFont(font, 18f)
-                stream.renderingMode = RenderingMode.NEUTRAL
+                stream.appendRawCommands("3 Tr\n")
                 stream.newLineAtOffset(80f, 600f)
                 stream.showText("INVISIBLEOCR")
                 stream.endText()

@@ -40,10 +40,12 @@ class AppSmokeTest {
     @Test
     fun quickAccessTilesKeepIdenticalDimensions() {
         val heights = DocumentKind.entries.map { kind ->
-            rule.onNodeWithContentDescription("Open a ${kind.title} file").getBoundsInRoot().height.value
+            val bounds = rule.onNodeWithContentDescription("Open a ${kind.title} file").getBoundsInRoot()
+            (bounds.bottom - bounds.top).value
         }
         val widths = DocumentKind.entries.map { kind ->
-            rule.onNodeWithContentDescription("Open a ${kind.title} file").getBoundsInRoot().width.value
+            val bounds = rule.onNodeWithContentDescription("Open a ${kind.title} file").getBoundsInRoot()
+            (bounds.right - bounds.left).value
         }
         assertTrue("Quick Access tiles share one height", heights.maxOrNull()!! - heights.minOrNull()!! < 0.5f)
         assertTrue("Quick Access tiles share one width", widths.maxOrNull()!! - widths.minOrNull()!! < 0.5f)
